@@ -1,0 +1,77 @@
+package com.example.studymind_frontend.feature.document
+
+import com.example.studymind_frontend.core.storage.DefaultPdfCacheManager
+import com.example.studymind_frontend.feature.document.data.remote.ContentDispositionParser
+import com.example.studymind_frontend.ui.components.MarkdownBlock
+import com.example.studymind_frontend.ui.components.MarkdownParser
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.file.Files
+
+class Stage4ParsersAndCacheTest {
+
+    @Test
+    fun `parses headings, lists, quotes, tables, and fenced code blocks accurately`() {
+        val md = """
+            # Chương 1
+            Đoạn văn mở đầu với **chữ đậm**.
+
+            - Ý chính 1
+              - Ý phụ 1.1
+            1. Bước một
+
+            > Ghi chú học tập quan trọng
+
+            | Cột A | Cột B |
+            | --- | --- |
+            | 1 | 2 |
+
+            ```kotlin
+            val x = 42
+            ```
+            ---
+        """.trimIndent()
+
+        val blocks = MarkdownParser.parse(md)
+
+        assertTrue(blocks[0] is MarkdownBlock.Heading)
+        assertEquals(1, (blocks[0] as MarkdownBlock.Heading).level)
+        assertTrue(blocks[1] is MarkdownBlock.Paragraph)
+        assertTrue(blocks[2] is MarkdownBlock.BulletItem)
+        assertEquals(0, (blocks[2] as MarkdownBlock.BulletItem).indentLevel)
+        assertTrue(blocks[3] is MarkdownBlock.BulletItem)
+        assertEquals(1, (blocks[3] as MarkdownBlock.BulletItem).indentLevel)
+        assertTrue(blocks[4] is MarkdownBlock.OrderedItem)
+        assertTrue(blocks[5] is MarkdownBlock.Quote)
+        assertTrue(blocks[6] is MarkdownBlock.Table)
+        val table = blocks[6] as MarkdownBlock.Table
+        assertEquals(listOf("Cột A", "Cột B"), table.headers)
+        assertEquals(listOf(listOf("1", "2")), table.rows)
+        assertTrue(blocks[7] is MarkdownBlock.CodeBlock)
+        assertEquals("kotlin", (blocks[7] as MarkdownBlock.CodeBlock).language)
+        assertEquals("val x = 42", (blocks[7] as MarkdownBlock.CodeBlock).code)
+        assertTrue(blocks[8] is MarkdownBlock.HorizontalRule)
+    }
+
+    @Test
+    fun `extracts UTF-8 Vietnamese filename from RFC 5987 Content-Disposition`() {
+        val header = """attachment; filename="fallback.pdf"; filename*=UTF-8''Gi%C3%A1o%20tr%C3%ACnh%20OOP.pdf"""
+        val fileName = ContentDispositionParser.extractFileName(header, "default.pdf")
+        assertEquals("Giáo trình OOP.pdf", fileName)
+    }
+
+    @Test
+    fun `account-scoped PdfCacheManager isolates files between users`() {
+        val tempDir = Files.createTempDirectory("studymind_scope_cache").toFile()
+        try {
+            val cache = DefaultPdfCacheManager(tempDir)
+            val f1 = cache.targetPdfFile("doc-1", 1, userId = "user-A")
+            val f2 = cache.targetPdfFile("doc-1", 1, userId = "user-B")
+            assertNotEquals(f1.canonicalPath, f2.canonicalPath)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+}

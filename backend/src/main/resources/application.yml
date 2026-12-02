@@ -1,0 +1,144 @@
+spring:
+  application:
+    name: studymind
+
+  profiles:
+    default: dev
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5432/studymind_db}
+    username: ${DB_USERNAME:studymind}
+    password: ${DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+        hbm2ddl:
+          halt_on_error: true
+
+  flyway:
+    enabled: false
+
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 20MB
+      max-request-size: 25MB
+
+  ai:
+    model:
+      chat: ${AI_CHAT_MODEL_PROVIDER:none}
+      embedding: ollama
+
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://127.0.0.1:11434}
+      init:
+        pull-model-strategy: never
+      embedding:
+        model: ${OLLAMA_EMBEDDING_MODEL:bge-m3}
+        num-ctx: 4096
+        truncate: false
+
+    openai:
+      base-url: https://openrouter.ai/api/v1
+      api-key: ${OPENROUTER_API_KEY:}
+      timeout: ${OPENROUTER_TIMEOUT:60s}
+      max-retries: 2
+      chat:
+        api: chat-completions
+        model: ${OPENROUTER_MODEL:}
+
+    vectorstore:
+      qdrant:
+        host: ${QDRANT_HOST:127.0.0.1}
+        port: ${QDRANT_GRPC_PORT:6334}
+        collection-name: document_chunks
+        content-field-name: doc_content
+        use-tls: ${QDRANT_USE_TLS:false}
+        initialize-schema: false
+
+server:
+  port: ${SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when-authorized
+      roles: ADMIN
+
+qdrant:
+  url: ${QDRANT_HTTP_URL:http://127.0.0.1:6333}
+
+app:
+  security:
+    jwt:
+      secret: ${JWT_SECRET}
+      issuer: studymind
+      audience: studymind-api
+      access-token-expiration: 15m
+      refresh-token-expiration: 7d
+    cors:
+      allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  storage:
+    upload-dir: ${UPLOAD_DIR:./uploads}
+    max-file-size-bytes: 20971520
+  document:
+    processing:
+      auto-process-on-upload: ${DOC_AUTO_PROCESS_ON_UPLOAD:true}
+      recovery-enabled: ${DOC_RECOVERY_ENABLED:true}
+      worker-core-pool-size: ${DOC_WORKER_CORE_POOL_SIZE:1}
+      worker-max-pool-size: ${DOC_WORKER_MAX_POOL_SIZE:1}
+      worker-queue-capacity: ${DOC_WORKER_QUEUE_CAPACITY:50}
+      max-pages: ${DOC_MAX_PAGES:500}
+      max-extracted-characters: ${DOC_MAX_EXTRACTED_CHARS:2000000}
+      max-chunks-per-document: ${DOC_MAX_CHUNKS:4000}
+      chunk-size-tokens: ${DOC_CHUNK_SIZE_TOKENS:500}
+      chunk-overlap-tokens: ${DOC_CHUNK_OVERLAP_TOKENS:100}
+      max-chunk-characters: ${DOC_MAX_CHUNK_CHARS:4000}
+      embedding-batch-size: ${DOC_EMBEDDING_BATCH_SIZE:16}
+      embedding-expected-dimensions: 1024
+      embedding-timeout: ${DOC_EMBEDDING_TIMEOUT:60s}
+      embedding-max-retries: ${DOC_EMBEDDING_MAX_RETRIES:2}
+      embedding-retry-delay-ms: ${DOC_EMBEDDING_RETRY_DELAY_MS:500}
+      qdrant-timeout: ${DOC_QDRANT_TIMEOUT:30s}
+      qdrant-upsert-batch-size: ${DOC_QDRANT_UPSERT_BATCH_SIZE:64}
+  ai:
+    openrouter:
+      base-url: https://openrouter.ai/api/v1
+      api-key: ${OPENROUTER_API_KEY:}
+      model: ${OPENROUTER_MODEL:}
+      timeout: ${OPENROUTER_TIMEOUT:60s}
+      max-tokens: ${OPENROUTER_MAX_TOKENS:1024}
+      temperature: ${OPENROUTER_TEMPERATURE:0.2}
+      max-retries: ${OPENROUTER_MAX_RETRIES:2}
+      retry-delay-ms: ${OPENROUTER_RETRY_DELAY_MS:500}
+      app-name: ${OPENROUTER_APP_NAME:StudyMind}
+      site-url: ${OPENROUTER_SITE_URL:}
+    rag:
+      top-k: ${RAG_TOP_K:5}
+      similarity-threshold: ${RAG_SIMILARITY_THRESHOLD:0.35}
+      max-documents-per-conversation: ${RAG_MAX_DOCS_PER_CONVERSATION:10}
+      max-history-messages: ${RAG_MAX_HISTORY_MESSAGES:6}
+      max-context-characters: ${RAG_MAX_CONTEXT_CHARS:12000}
+      max-history-characters: ${RAG_MAX_HISTORY_CHARS:4000}
+      max-excerpt-characters: ${RAG_MAX_EXCERPT_CHARS:500}
+      max-question-characters: ${RAG_MAX_QUESTION_CHARS:2000}
+    summary:
+      max-group-characters: ${SUMMARY_MAX_GROUP_CHARS:10000}
+      max-groups: ${SUMMARY_MAX_GROUPS:12}
+      max-chunks-to-summarize: ${SUMMARY_MAX_CHUNKS:400}
+      max-reduce-input-characters: ${SUMMARY_MAX_REDUCE_CHARS:14000}
+      max-llm-calls: ${SUMMARY_MAX_LLM_CALLS:15}
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

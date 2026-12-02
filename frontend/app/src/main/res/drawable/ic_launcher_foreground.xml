@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Open academic book silhouette inside the 66dp adaptive safe zone -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M52,41.5C46.8,38.4 39.2,37.4 32,38.8C30.3,39.1 29,40.6 29,42.3V68.6C29,70.7 30.9,72.2 33,71.8C39.6,70.5 46.5,71.4 52,74.4V41.5Z" />
+    <path
+        android:fillColor="#E2ECF9"
+        android:pathData="M56,41.5C61.2,38.4 68.8,37.4 76,38.8C77.7,39.1 79,40.6 79,42.3V68.6C79,70.7 77.1,72.2 75,71.8C68.4,70.5 61.5,71.4 56,74.4V41.5Z" />
+    <!-- Subtle AI spark accent above center spine -->
+    <path
+        android:fillColor="#93C5FD"
+        android:pathData="M54,26L56.1,31.9L62,34L56.1,36.1L54,42L51.9,36.1L46,34L51.9,31.9Z" />
+</vector>

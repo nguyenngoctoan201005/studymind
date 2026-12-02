@@ -1,0 +1,229 @@
+package com.studymind.backend.ai.llm
+
+import com.studymind.backend.common.exception.BusinessException
+import com.studymind.backend.common.exception.ErrorCode
+import com.studymind.backend.config.OpenRouterProperties
+import org.slf4j.LoggerFactory
+import org.springframework.ai.chat.messages.AssistantMessage
+import org.springframework.ai.chat.messages.Message
+import org.springframework.ai.chat.messages.SystemMessage
+import org.springframework.ai.chat.messages.UserMessage
+import org.springframework.ai.chat.model.ChatModel
+import org.springframework.ai.chat.prompt.Prompt
+import org.springframework.ai.openai.OpenAiChatOptions
+import org.springframework.beans.factory.ObjectProvider
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
+import org.springframework.http.client.SimpleClientHttpRequestFactory
+import org.springframework.stereotype.Service
+import org.springframework.web.client.HttpClientErrorException
+import org.springframework.web.client.RestClient
+import tools.jackson.databind.ObjectMapper
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+
+enum class LlmMessageRole {
+    SYSTEM,
+    USER,
+    ASSISTANT
+}
+
+data class LlmMessage(
+    val role: LlmMessageRole,
+    val content: String
+)
+
+data class LlmResult(
+    val content: String,
+    val modelName: String
+)
+
+interface LlmService {
+    fun generate(messages: List<LlmMessage>): LlmResult
+}
+
+@Service
+class OpenRouterLlmService(
+    private val chatModelProvider: ObjectProvider<ChatModel>,
+    private val openRouterProperties: OpenRouterProperties,
+    private val objectMapper: ObjectMapper
+) : LlmService {
+    private val log = LoggerFactory.getLogger(OpenRouterLlmService::class.java)
+    private val timeoutExecutor = Executors.newVirtualThreadPerTaskExecutor()
+
+    override fun generate(messages: List<LlmMessage>): LlmResult {
+        require(messages.isNotEmpty()) { "LLM prompt messages must not be empty" }
+
+        val configuredModel = openRouterProperties.model.trim()
+        val springChatModel = chatModelProvider.ifAvailable
+
+        if (springChatModel != null) {
+            return invokeWithRetry("Spring AI OpenRouter ChatModel") {
+                invokeSpringAiChatModel(springChatModel, messages, configuredModel)
+            }
+        }
+
+        if (openRouterProperties.apiKey.isNotBlank() && configuredModel.isNotBlank()) {
+            return invokeWithRetry("OpenRouter REST Chat Completions") {
+                invokeOpenRouterRest(messages, configuredModel)
+            }
+        }
+
+        throw BusinessException(
+            errorCode = ErrorCode.LLM_SERVICE_ERROR,
+            message = "AI chat model is not configured (OPENROUTER_API_KEY and OPENROUTER_MODEL are required)"
+        )
+    }
+
+    private fun invokeSpringAiChatModel(
+        chatModel: ChatModel,
+        messages: List<LlmMessage>,
+        configuredModel: String
+    ): LlmResult {
+        val springMessages: List<Message> = messages.map { msg ->
+            when (msg.role) {
+                LlmMessageRole.SYSTEM -> SystemMessage(msg.content)
+                LlmMessageRole.USER -> UserMessage(msg.content)
+                LlmMessageRole.ASSISTANT -> AssistantMessage(msg.content)
+            }
+        }
+
+        val optionsBuilder = OpenAiChatOptions.builder()
+            .maxTokens(openRouterProperties.maxTokens)
+            .temperature(openRouterProperties.temperature)
+        if (configuredModel.isNotBlank()) {
+            optionsBuilder.model(configuredModel)
+        }
+
+        val response = chatModel.call(Prompt(springMessages, optionsBuilder.build()))
+        val text = response.result?.output?.text?.trim()
+        if (text.isNullOrEmpty()) {
+            throw BusinessException(ErrorCode.LLM_SERVICE_ERROR, "AI model returned an empty response")
+        }
+
+        val effectiveModel = response.metadata.model.takeIf { it.isNotBlank() }
+            ?: configuredModel.ifBlank { DEFAULT_MODEL_LABEL }
+
+        return LlmResult(content = text, modelName = effectiveModel)
+    }
+
+    private fun invokeOpenRouterRest(
+        messages: List<LlmMessage>,
+        model: String
+    ): LlmResult {
+        val timeoutMs = openRouterProperties.timeout.toMillis().toInt()
+        val factory = SimpleClientHttpRequestFactory().apply {
+            setConnectTimeout(minOf(timeoutMs, 15_000))
+            setReadTimeout(timeoutMs)
+        }
+
+        val restClient = RestClient.builder()
+            .baseUrl(openRouterProperties.baseUrl.trimEnd('/'))
+            .requestFactory(factory)
+            .build()
+
+        val payload = mapOf(
+            "model" to model,
+            "messages" to messages.map { mapOf("role" to it.role.name.lowercase(), "content" to it.content) },
+            "max_tokens" to openRouterProperties.maxTokens,
+            "temperature" to openRouterProperties.temperature
+        )
+
+        val requestSpec = restClient.post()
+            .uri("/chat/completions")
+            .contentType(MediaType.APPLICATION_JSON)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer ${openRouterProperties.apiKey.trim()}")
+            .header("X-Title", openRouterProperties.appName)
+
+        if (openRouterProperties.siteUrl.isNotBlank()) {
+            requestSpec.header("HTTP-Referer", openRouterProperties.siteUrl.trim())
+        }
+
+        val rawBody = requestSpec
+            .body(payload)
+            .retrieve()
+            .body(String::class.java)
+            ?: throw BusinessException(ErrorCode.LLM_SERVICE_ERROR, "Empty response body from OpenRouter")
+
+        val root = objectMapper.readTree(rawBody)
+        val answerText = root.path("choices").path(0).path("message").path("content").asString("").trim()
+        if (answerText.isEmpty()) {
+            throw BusinessException(ErrorCode.LLM_SERVICE_ERROR, "AI model returned an empty response")
+        }
+
+        val returnedModel = root.path("model").asString("").trim().ifEmpty { model }
+        return LlmResult(content = answerText, modelName = returnedModel)
+    }
+
+    private fun invokeWithRetry(
+        channelName: String,
+        action: () -> LlmResult
+    ): LlmResult {
+        val maxRetries = openRouterProperties.maxRetries
+        val timeoutMs = openRouterProperties.timeout.toMillis()
+        var lastError: Throwable? = null
+
+        for (attempt in 0..maxRetries) {
+            try {
+                val future = CompletableFuture.supplyAsync(action, timeoutExecutor)
+                return try {
+                    future.get(timeoutMs, TimeUnit.MILLISECONDS)
+                } catch (ex: TimeoutException) {
+                    future.cancel(true)
+                    throw ex
+                } catch (ex: ExecutionException) {
+                    throw ex.cause ?: ex
+                }
+            } catch (ex: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw BusinessException(ErrorCode.LLM_SERVICE_ERROR, "AI response generation was interrupted", cause = ex)
+            } catch (ex: BusinessException) {
+                throw ex
+            } catch (ex: Throwable) {
+                lastError = ex
+                if (!isRetryable(ex) || attempt >= maxRetries) {
+                    break
+                }
+                val delayMs = openRouterProperties.retryDelayMs * (attempt + 1)
+                log.warn(
+                    "Transient LLM error via {} (attempt {}/{}), retrying in {}ms: {}",
+                    channelName,
+                    attempt + 1,
+                    maxRetries + 1,
+                    delayMs,
+                    ex.javaClass.simpleName
+                )
+                if (delayMs > 0) {
+                    try {
+                        Thread.sleep(delayMs)
+                    } catch (ie: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw BusinessException(ErrorCode.LLM_SERVICE_ERROR, "AI retry was interrupted", cause = ie)
+                    }
+                }
+            }
+        }
+
+        log.error("LLM call via {} failed after {} attempt(s): {}", channelName, maxRetries + 1, lastError?.javaClass?.simpleName)
+        throw BusinessException(
+            errorCode = ErrorCode.LLM_SERVICE_ERROR,
+            message = "Failed to generate AI response from OpenRouter service",
+            cause = lastError
+        )
+    }
+
+    private fun isRetryable(ex: Throwable): Boolean {
+        if (ex is HttpClientErrorException) {
+            return ex.statusCode.value() == 429 || ex.statusCode.value() == 408
+        }
+        if (ex is IllegalArgumentException) return false
+        return true
+    }
+
+    companion object {
+        private const val DEFAULT_MODEL_LABEL = "openrouter-configured-model"
+    }
+}

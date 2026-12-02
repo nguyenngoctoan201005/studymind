@@ -1,0 +1,28 @@
+# StudyMind Android R8 / ProGuard keep rules (used when Release optimization is enabled)
+
+# Keep Kotlinx Serialization generated serializers & DTOs
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class kotlinx.serialization.json.** {
+    *** Companion;
+}
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class com.example.studymind_frontend.**$$serializer { *; }
+-keepclassmembers class com.example.studymind_frontend.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.example.studymind_frontend.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# Keep Retrofit service interfaces and generic signatures
+-keepattributes Signature, Exceptions
+-keep,allowobfuscation,allowshrinking interface retrofit2.Call
+-keep,allowobfuscation,allowshrinking class retrofit2.Response
+-keep,allowobfuscation,allowshrinking class kotlin.coroutines.Continuation
+
+# Keep Navigation Compose type-safe routes
+-keep class com.example.studymind_frontend.ui.navigation.StudyMindRoute** { *; }
+-keep class com.example.studymind_frontend.ui.navigation.DocumentDetailTab { *; }
