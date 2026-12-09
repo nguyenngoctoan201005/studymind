@@ -145,7 +145,7 @@ object MarkdownParser {
                 i++
             }
             if (paragraphLines.isNotEmpty()) {
-                blocks.add(MarkdownBlock.Paragraph(paragraphLines.joinToString(" ")))
+                blocks.add(MarkdownBlock.Paragraph(paragraphLines.joinToString("\n")))
             }
         }
 

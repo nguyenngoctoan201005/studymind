@@ -95,6 +95,22 @@ class Stage4ParsersAndCacheTest {
     }
 
     @Test
+    fun `paragraph parser preserves single line breaks for multiple-choice options`() {
+        val md = """
+            A. 1996
+            B. 2001
+            C. 2006
+            D. 2011
+            **Đáp án đúng:** B
+        """.trimIndent()
+
+        val blocks = MarkdownParser.parse(md)
+        assertEquals(1, blocks.size)
+        val paragraph = blocks.single() as MarkdownBlock.Paragraph
+        assertEquals("A. 1996\nB. 2001\nC. 2006\nD. 2011\n**Đáp án đúng:** B", paragraph.text)
+    }
+
+    @Test
     fun `extracts UTF-8 Vietnamese filename from RFC 5987 Content-Disposition`() {
         val header = """attachment; filename="fallback.pdf"; filename*=UTF-8''Gi%C3%A1o%20tr%C3%ACnh%20OOP.pdf"""
         val fileName = ContentDispositionParser.extractFileName(header, "default.pdf")
