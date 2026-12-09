@@ -117,6 +117,7 @@ app:
       timeout: ${OPENROUTER_TIMEOUT:90s}
       max-tokens: ${OPENROUTER_MAX_TOKENS:2048}
       temperature: ${OPENROUTER_TEMPERATURE:0.2}
+      reasoning-effort: ${OPENROUTER_REASONING_EFFORT:}
       max-retries: ${OPENROUTER_MAX_RETRIES:2}
       retry-delay-ms: ${OPENROUTER_RETRY_DELAY_MS:500}
       app-name: ${OPENROUTER_APP_NAME:StudyMind}
@@ -124,7 +125,9 @@ app:
     rag:
       top-k: ${RAG_TOP_K:8}
       candidate-top-k: ${RAG_CANDIDATE_TOP_K:20}
-      similarity-threshold: ${RAG_SIMILARITY_THRESHOLD:0.30}
+      similarity-threshold: ${RAG_SIMILARITY_THRESHOLD:0.35}
+      lexical-rescue-threshold: ${RAG_LEXICAL_RESCUE_THRESHOLD:0.20}
+      lexical-rescue-min-score: ${RAG_LEXICAL_RESCUE_MIN_SCORE:0.45}
       lexical-weight: ${RAG_LEXICAL_WEIGHT:0.18}
       query-rewriting-enabled: ${RAG_QUERY_REWRITING_ENABLED:true}
       neighbor-expansion-enabled: ${RAG_NEIGHBOR_EXPANSION_ENABLED:true}

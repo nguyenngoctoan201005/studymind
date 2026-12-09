@@ -65,7 +65,8 @@ class RagService(
         val (alignedAnswer, verifiedCitations) = alignAnswerAndCitations(
             rawAnswer = llmResult.content,
             titlesByDocId = titlesByDocId,
-            chunks = primaryChunks
+            chunks = primaryChunks,
+            queryForExcerpt = searchQuery
         )
 
         return RagResponse(
@@ -144,13 +145,17 @@ class RagService(
     internal fun alignAnswerAndCitations(
         rawAnswer: String,
         titlesByDocId: Map<UUID, String>,
-        chunks: List<RetrievedChunk>
+        chunks: List<RetrievedChunk>,
+        queryForExcerpt: String = ""
     ): Pair<String, List<RagCitation>> {
         if (chunks.isEmpty()) return rawAnswer to emptyList()
 
         val referencedIndices = extractReferencedSourceIndices(rawAnswer, chunks.size)
         if (referencedIndices.isEmpty()) {
-            return rawAnswer to buildVerifiedCitations(titlesByDocId, chunks)
+            if (isInsufficientContextAnswer(rawAnswer)) {
+                return rawAnswer to emptyList()
+            }
+            return rawAnswer to buildVerifiedCitations(titlesByDocId, chunks, queryForExcerpt)
         }
 
         // Compact citations strictly to sources the LLM actually cited, and renumber inline [N] to match 1..K.
@@ -163,8 +168,15 @@ class RagService(
         }
 
         val remappedAnswer = remapInlineCitationsOutsideCode(rawAnswer, remap, chunks.size)
-        val citations = buildVerifiedCitations(titlesByDocId, selectedChunks)
+        val citations = buildVerifiedCitations(titlesByDocId, selectedChunks, queryForExcerpt)
         return remappedAnswer to citations
+    }
+
+    internal fun isInsufficientContextAnswer(answer: String): Boolean {
+        val trimmed = answer.trim()
+        if (trimmed.isEmpty() || trimmed.length > MAX_REFUSAL_ANSWER_CHARS) return false
+        val folded = foldToAscii(trimmed)
+        return REFUSAL_PATTERNS.any { it.containsMatchIn(folded) }
     }
 
     private fun extractReferencedSourceIndices(answer: String, maxSourceIndex: Int): List<Int> {
@@ -242,7 +254,8 @@ class RagService(
 
     private fun buildVerifiedCitations(
         titlesByDocId: Map<UUID, String>,
-        chunks: List<RetrievedChunk>
+        chunks: List<RetrievedChunk>,
+        queryForExcerpt: String = ""
     ): List<RagCitation> {
         val maxExcerpt = ragProperties.maxExcerptCharacters
 
@@ -251,9 +264,11 @@ class RagService(
                 .trim()
                 .take(MAX_DOC_NAME_LENGTH)
                 .ifEmpty { "Document" }
-            val cleanExcerpt = chunk.content.trim().let { text ->
-                if (text.length <= maxExcerpt) text else "${text.substring(0, maxExcerpt - 1).trimEnd()}…"
-            }
+            val cleanExcerpt = extractBestExcerpt(
+                content = chunk.content.trim(),
+                query = queryForExcerpt,
+                maxExcerpt = maxExcerpt
+            )
             RagCitation(
                 documentId = chunk.documentId,
                 documentName = safeDocName,
@@ -265,6 +280,114 @@ class RagService(
                 sourceOrder = idx + 1
             )
         }
+    }
+
+    internal fun extractBestExcerpt(
+        content: String,
+        query: String,
+        maxExcerpt: Int
+    ): String {
+        if (content.length <= maxExcerpt) return content
+        if (query.isBlank()) {
+            return "${content.substring(0, maxExcerpt - 1).trimEnd()}…"
+        }
+
+        val queryTokens = TOKEN_SPLIT_REGEX.split(foldToAscii(query))
+            .filter { it.length >= 2 && it !in EXCERPT_STOP_WORDS }
+            .distinct()
+        if (queryTokens.isEmpty()) {
+            return "${content.substring(0, maxExcerpt - 1).trimEnd()}…"
+        }
+
+        // Map each character index in folded content back to original content safely (same length for Vietnamese NFC
+        // after NFD stripping? Not always 1:1 with combining marks, so track per-char mapping accurately).
+        val foldedChars = StringBuilder(content.length)
+        val origIndexMap = IntArray(content.length)
+        var outLen = 0
+        for (i in content.indices) {
+            val base = foldSingleCharToAscii(content[i])
+            if (base != null) {
+                foldedChars.append(base)
+                origIndexMap[outLen] = i
+                outLen++
+            }
+        }
+        val foldedContent = foldedChars.toString()
+
+        // Find all hit positions (in folded coordinates) for query tokens
+        val hits = mutableListOf<Pair<Int, String>>()
+        for (token in queryTokens) {
+            var searchFrom = 0
+            while (searchFrom < foldedContent.length) {
+                val found = foldedContent.indexOf(token, searchFrom)
+                if (found < 0) break
+                hits.add(found to token)
+                searchFrom = found + token.length
+            }
+        }
+
+        if (hits.isEmpty()) {
+            return "${content.substring(0, maxExcerpt - 1).trimEnd()}…"
+        }
+
+        // Pick window of ~maxExcerpt characters centered around the densest cluster of distinct query tokens.
+        val windowBudget = (maxExcerpt - 2).coerceAtLeast(40)
+        var bestOrigStart = 0
+        var bestDistinctCount = 0
+        var bestTotalCount = 0
+
+        for ((hitFoldedPos, _) in hits) {
+            val hitOrigPos = origIndexMap[hitFoldedPos.coerceAtMost(outLen - 1)]
+            val candidateStart = (hitOrigPos - windowBudget / 3).coerceIn(0, (content.length - windowBudget).coerceAtLeast(0))
+            val candidateEnd = (candidateStart + windowBudget).coerceAtMost(content.length)
+
+            val matchedTokens = HashSet<String>()
+            var totalInWindow = 0
+            for ((pos, tok) in hits) {
+                val origPos = origIndexMap[pos.coerceAtMost(outLen - 1)]
+                if (origPos in candidateStart until candidateEnd) {
+                    matchedTokens.add(tok)
+                    totalInWindow++
+                }
+            }
+            if (matchedTokens.size > bestDistinctCount ||
+                (matchedTokens.size == bestDistinctCount && totalInWindow > bestTotalCount)
+            ) {
+                bestDistinctCount = matchedTokens.size
+                bestTotalCount = totalInWindow
+                bestOrigStart = candidateStart
+            }
+        }
+
+        // Snap start forward to a clean word boundary if we cut mid-word.
+        var start = bestOrigStart
+        if (start > 0) {
+            val spaceIdx = content.indexOf(' ', start)
+            if (spaceIdx in start until (start + 25).coerceAtMost(content.length)) {
+                start = spaceIdx + 1
+            }
+        }
+        val prefix = if (start > 0) "…" else ""
+        val available = (maxExcerpt - prefix.length - 1).coerceAtLeast(20)
+        val rawEnd = (start + available).coerceAtMost(content.length)
+        val suffix = if (rawEnd < content.length) "…" else ""
+
+        var end = rawEnd
+        if (end < content.length) {
+            val lastSpace = content.lastIndexOf(' ', end)
+            if (lastSpace > start + available / 2) {
+                end = lastSpace
+            }
+        }
+
+        val slice = content.substring(start, end).trim()
+        return "$prefix$slice$suffix"
+    }
+
+    private fun foldSingleCharToAscii(ch: Char): Char? {
+        if (ch == 'đ' || ch == 'Đ') return 'd'
+        val nfd = Normalizer.normalize(ch.lowercase(), Normalizer.Form.NFD)
+        return nfd.firstOrNull { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
     }
 
     private fun foldToAscii(input: String): String {
@@ -279,12 +402,27 @@ class RagService(
         private const val QUERY_REWRITE_MAX_TOKENS = 512
         private const val MIN_REWRITTEN_QUERY_CHARS = 3
         private const val MAX_REWRITTEN_QUERY_CHARS = 400
+        private const val MAX_REFUSAL_ANSWER_CHARS = 360
 
         private val WHITESPACE_REGEX = Regex("\\s+")
         private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+        private val TOKEN_SPLIT_REGEX = Regex("[^a-z0-9_]+")
         private val MARKDOWN_CODE_REGEX = Regex("```[\\s\\S]*?```|`[^`\\n]+`")
         private val INLINE_CITATION_REGEX = Regex(
             "(?<![\\p{L}\\p{N}_`])\\[(?:(?:Nguồn|nguồn|Source|source)\\s+)?(\\d+(?:\\s*[,;]\\s*(?:(?:Nguồn|nguồn|Source|source)\\s+)?\\d+)*)\\](?!\\()"
+        )
+
+        private val REFUSAL_PATTERNS = listOf(
+            Regex("\\b(tai lieu|van ban|ngu canh).{0,30}(khong cung cap|khong co thong tin|khong de cap|khong chua|chua de cap)\\b"),
+            Regex("\\b(khong cung cap du thong tin|khong co du thong tin|khong tim thay thong tin)\\b"),
+            Regex("\\b(does not (provide|contain|mention)|do not (provide|contain|mention)|no information (available|provided|in the document)|not mentioned in the (provided )?document)\\b")
+        )
+
+        private val EXCERPT_STOP_WORDS = setOf(
+            "la", "gi", "cua", "va", "cac", "nhung", "mot", "trong", "cho", "voi", "den", "tu",
+            "nhu", "the", "nao", "sao", "tai", "vi", "hay", "hoac", "thi", "duoc", "khong", "co",
+            "nay", "do", "tren", "duoi", "ve", "khi", "neu", "de", "theo", "the", "and", "for",
+            "with", "that", "this", "from", "are", "was", "what", "when", "where", "which", "how"
         )
 
         private val FOLLOW_UP_CUE_PATTERNS = listOf(

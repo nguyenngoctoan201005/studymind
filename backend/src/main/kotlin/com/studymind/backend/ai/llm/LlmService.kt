@@ -43,7 +43,8 @@ data class LlmResult(
 
 data class LlmGenerationOptions(
     val maxTokens: Int? = null,
-    val temperature: Double? = null
+    val temperature: Double? = null,
+    val reasoningEffort: String? = null
 )
 
 interface LlmService {
@@ -71,7 +72,25 @@ class OpenRouterLlmService(
         val configuredModel = openRouterProperties.model.trim()
         val effectiveMaxTokens = (options.maxTokens ?: openRouterProperties.maxTokens).coerceIn(64, 16_384)
         val effectiveTemperature = (options.temperature ?: openRouterProperties.temperature).coerceIn(0.0, 2.0)
+        val effectiveReasoningEffort = (options.reasoningEffort ?: openRouterProperties.reasoningEffort)
+            .trim()
+            .lowercase()
+            .takeIf { it.isNotEmpty() }
         val springChatModel = chatModelProvider.ifAvailable
+
+        // When explicit OpenRouter reasoning effort is configured, use the direct OpenRouter REST endpoint
+        // so the native `reasoning.effort` field is sent cleanly without being dropped by Spring AI options.
+        if (effectiveReasoningEffort != null && openRouterProperties.apiKey.isNotBlank() && configuredModel.isNotBlank()) {
+            return invokeWithRetry("OpenRouter REST Chat Completions (reasoning=$effectiveReasoningEffort)") {
+                invokeOpenRouterRest(
+                    messages = messages,
+                    model = configuredModel,
+                    maxTokens = effectiveMaxTokens,
+                    temperature = effectiveTemperature,
+                    reasoningEffort = effectiveReasoningEffort
+                )
+            }
+        }
 
         if (springChatModel != null) {
             return invokeWithRetry("Spring AI OpenRouter ChatModel") {
@@ -91,7 +110,8 @@ class OpenRouterLlmService(
                     messages = messages,
                     model = configuredModel,
                     maxTokens = effectiveMaxTokens,
-                    temperature = effectiveTemperature
+                    temperature = effectiveTemperature,
+                    reasoningEffort = effectiveReasoningEffort
                 )
             }
         }
@@ -125,6 +145,14 @@ class OpenRouterLlmService(
         }
 
         val response = chatModel.call(Prompt(springMessages, optionsBuilder.build()))
+        val finishReason = response.result?.metadata?.finishReason
+        if (finishReason.equals("length", ignoreCase = true)) {
+            log.warn(
+                "LLM response via Spring AI was truncated by maxTokens={} (model={})",
+                maxTokens,
+                configuredModel
+            )
+        }
         val text = response.result?.output?.text?.trim()
         if (text.isNullOrEmpty()) {
             throw BusinessException(ErrorCode.LLM_SERVICE_ERROR, "AI model returned an empty response")
@@ -140,7 +168,8 @@ class OpenRouterLlmService(
         messages: List<LlmMessage>,
         model: String,
         maxTokens: Int,
-        temperature: Double
+        temperature: Double,
+        reasoningEffort: String? = null
     ): LlmResult {
         val timeoutMs = openRouterProperties.timeout.toMillis().toInt()
         val factory = SimpleClientHttpRequestFactory().apply {
@@ -153,12 +182,15 @@ class OpenRouterLlmService(
             .requestFactory(factory)
             .build()
 
-        val payload = mapOf(
-            "model" to model,
-            "messages" to messages.map { mapOf("role" to it.role.name.lowercase(), "content" to it.content) },
-            "max_tokens" to maxTokens,
-            "temperature" to temperature
-        )
+        val payload = LinkedHashMap<String, Any>(6).apply {
+            put("model", model)
+            put("messages", messages.map { mapOf("role" to it.role.name.lowercase(), "content" to it.content) })
+            put("max_tokens", maxTokens)
+            put("temperature", temperature)
+            if (!reasoningEffort.isNullOrBlank()) {
+                put("reasoning", mapOf("effort" to reasoningEffort))
+            }
+        }
 
         val requestSpec = restClient.post()
             .uri("/chat/completions")
@@ -177,7 +209,17 @@ class OpenRouterLlmService(
             ?: throw BusinessException(ErrorCode.LLM_SERVICE_ERROR, "Empty response body from OpenRouter")
 
         val root = objectMapper.readTree(rawBody)
-        val answerText = root.path("choices").path(0).path("message").path("content").asString("").trim()
+        val firstChoice = root.path("choices").path(0)
+        val finishReason = firstChoice.path("finish_reason").asString("")
+        if (finishReason.equals("length", ignoreCase = true)) {
+            log.warn(
+                "LLM response via OpenRouter REST was truncated by maxTokens={} (model={}, reasoningEffort={})",
+                maxTokens,
+                model,
+                reasoningEffort ?: "default"
+            )
+        }
+        val answerText = firstChoice.path("message").path("content").asString("").trim()
         if (answerText.isEmpty()) {
             throw BusinessException(ErrorCode.LLM_SERVICE_ERROR, "AI model returned an empty response")
         }

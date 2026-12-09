@@ -400,4 +400,91 @@ class RagQualityPipelineUnitTest {
         assertEquals(1, response.citations.size)
         assertNull(response.citations.first().documentName.takeIf { it.isBlank() })
     }
+
+    @Test
+    fun `lexical-verified rescue should recover unaccented Vietnamese queries while still blocking off-topic queries`() {
+        val userId = UUID.randomUUID()
+        val docId = UUID.randomUUID()
+        val embedding = FakeEmbeddingService()
+        val vectorStore = FakeVectorStore()
+        val props = RagProperties(
+            topK = 5,
+            similarityThreshold = 0.35,
+            lexicalRescueThreshold = 0.20,
+            lexicalRescueMinScore = 0.45,
+            neighborExpansionEnabled = false
+        )
+
+        vectorStore.searchChunks.add(
+            makeRetrieved(
+                docId,
+                userId,
+                page = 3,
+                chunkIndex = 4,
+                content = "Đại hội IX (4/2001) đề ra chủ trương xây dựng quan hệ đối tác và Nghị quyết 07 về hội nhập kinh tế quốc tế.",
+                score = 0.26
+            )
+        )
+
+        val retrieval = RetrievalService(embedding, vectorStore, props)
+
+        // Unaccented Vietnamese query matches diacritic-folded keywords -> rescued cleanly
+        val rescued = retrieval.retrieveExpandedChunks(
+            searchQuery = "Dai hoi nao de ra chu truong hoi nhap?",
+            originalQuestion = "Dai hoi nao de ra chu truong hoi nhap?",
+            userId = userId,
+            scopes = listOf(DocumentSearchScope(docId, "LSĐ_TT_1", 1))
+        )
+        assertEquals(1, rescued.size)
+        assertEquals(3, rescued[0].primary.pageNumber)
+
+        // Off-topic query at score 0.26 has 0 lexical overlap -> still rejected
+        val offTopic = retrieval.retrieveExpandedChunks(
+            searchQuery = "Ai vo dich World Cup 2022?",
+            originalQuestion = "Ai vo dich World Cup 2022?",
+            userId = userId,
+            scopes = listOf(DocumentSearchScope(docId, "LSĐ_TT_1", 1))
+        )
+        assertTrue(offTopic.isEmpty())
+    }
+
+    @Test
+    fun `rag service should strip noisy citations on refusal answers and center BS07 excerpt around matched query terms`() {
+        val userId = UUID.randomUUID()
+        val docId = UUID.randomUUID()
+        val props = RagProperties(maxExcerptCharacters = 180)
+        val ragService = RagService(
+            RetrievalService(FakeEmbeddingService(), FakeVectorStore(), props),
+            PromptBuilder(props),
+            ScriptedLlmService { _, _, _ -> LlmResult("unused", "test") },
+            props,
+            OpenRouterProperties(model = "test")
+        )
+
+        val longContent = "Phần mở đầu giới thiệu chung về bối cảnh lịch sử giai đoạn 1986 đến 1996 với rất nhiều thông tin nền tảng ban đầu của tài liệu học phần lịch sử. ".repeat(3) +
+            "Đại hội X (4/2006) định nghĩa chủ động hội nhập kinh tế quốc tế là hoàn toàn chủ động quyết định đường lối, chính sách hội nhập."
+        val chunk = makeRetrieved(docId, userId, page = 3, chunkIndex = 5, content = longContent, score = 0.72)
+
+        // 1. Refusal without inline citations -> citations stripped cleanly
+        val (_, refusalCitations) = ragService.alignAnswerAndCitations(
+            rawAnswer = "Tài liệu hiện tại không cung cấp thông tin về đội vô địch World Cup 2022.",
+            titlesByDocId = mapOf(docId to "LSĐ_TT_1"),
+            chunks = listOf(chunk),
+            queryForExcerpt = "Ai vô địch World Cup 2022?"
+        )
+        assertTrue(refusalCitations.isEmpty(), "Refusal answers must not attach noisy citation chips")
+
+        // 2. Grounded answer -> excerpt centered on 'Đại hội X' / 'chủ động hội nhập', not first 180 chars
+        val (_, groundedCitations) = ragService.alignAnswerAndCitations(
+            rawAnswer = "Theo Đại hội X, chủ động hội nhập là hoàn toàn chủ động quyết định đường lối [1].",
+            titlesByDocId = mapOf(docId to "LSĐ_TT_1"),
+            chunks = listOf(chunk),
+            queryForExcerpt = "Đại hội X chủ động hội nhập là gì?"
+        )
+        assertEquals(1, groundedCitations.size)
+        val excerpt = groundedCitations.single().excerpt
+        assertTrue(excerpt.length <= 180, "Excerpt exceeded maxExcerptCharacters: ${excerpt.length}")
+        assertTrue(excerpt.contains("Đại hội X"), "Expected excerpt centered on Đại hội X, got: $excerpt")
+        assertTrue(excerpt.contains("chủ động hội nhập"), "Expected excerpt centered on chủ động hội nhập, got: $excerpt")
+    }
 }

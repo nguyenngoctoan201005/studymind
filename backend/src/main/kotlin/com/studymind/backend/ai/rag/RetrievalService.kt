@@ -85,7 +85,7 @@ class RetrievalService(
             }
         }
 
-        val validCandidates = rawMatches
+        var validCandidates = rawMatches
             .filter { chunk ->
                 val expectedVersion = allowedVersionByDocId[chunk.documentId]
                 chunk.userId == userId &&
@@ -95,6 +95,42 @@ class RetrievalService(
                     chunk.content.isNotBlank()
             }
             .distinctBy { it.pointId }
+
+        // Lexical-verified rescue: handles unaccented Vietnamese queries whose bge-m3 cosine score dips
+        // slightly below similarityThreshold despite strong exact diacritic-folded keyword overlap.
+        if (validCandidates.isEmpty() &&
+            ragProperties.lexicalRescueThreshold < ragProperties.similarityThreshold &&
+            tokenizeForLexical(effectiveQuery).distinct().size >= MIN_RESCUE_QUERY_TOKENS
+        ) {
+            val rescueThreshold = ragProperties.lexicalRescueThreshold
+            val rescueMatches = vectorStoreService.searchMultiDocumentChunks(
+                queryVector = queryVector,
+                userId = userId,
+                documentScopes = vectorScopes,
+                topK = candidateLimit,
+                similarityThreshold = rescueThreshold
+            )
+            validCandidates = rescueMatches
+                .filter { chunk ->
+                    val expectedVersion = allowedVersionByDocId[chunk.documentId]
+                    chunk.userId == userId &&
+                        expectedVersion != null &&
+                        chunk.processingVersion == expectedVersion &&
+                        chunk.score >= rescueThreshold &&
+                        chunk.content.isNotBlank() &&
+                        computeLexicalScore(effectiveQuery, chunk.content) >= ragProperties.lexicalRescueMinScore
+                }
+                .distinctBy { it.pointId }
+
+            if (validCandidates.isNotEmpty()) {
+                log.info(
+                    "Lexical-verified rescue recovered {} candidate(s) at threshold={} for userId={}",
+                    validCandidates.size,
+                    rescueThreshold,
+                    userId
+                )
+            }
+        }
 
         if (validCandidates.isEmpty()) {
             if (isBroadOverviewQuery(originalQuestion)) {
@@ -416,6 +452,7 @@ class RetrievalService(
     companion object {
         private const val MAX_BALANCED_PROBE_DOCS = 6
         private const val PER_DOC_PROBE_LIMIT = 3
+        private const val MIN_RESCUE_QUERY_TOKENS = 2
         private const val MIN_NEIGHBOR_BUDGET_CHARS = 120
         private const val MAX_SINGLE_NEIGHBOR_CHARS = 900
         private const val OVERVIEW_FALLBACK_SCORE = 0.50
