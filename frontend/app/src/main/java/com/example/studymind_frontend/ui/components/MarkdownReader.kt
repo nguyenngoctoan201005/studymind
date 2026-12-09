@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.studymind_frontend.core.storage.ThemeMode
@@ -265,54 +267,217 @@ private fun MarkdownTableView(
     val columnCount = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0)
     if (columnCount == 0) return
 
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant
+    val cellDividerColor = dividerColor.copy(alpha = 0.65f)
+    val headerBg = MaterialTheme.colorScheme.surfaceVariant
+    val stripeBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+    val scrollState = rememberScrollState()
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, dividerColor)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-        ) {
-            // Header row
-            Row(
-                modifier = Modifier
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(vertical = 8.dp)
-            ) {
-                for (col in 0 until columnCount) {
-                    val cellText = headers.getOrNull(col).orEmpty()
-                    Text(
-                        text = parseInlineMarkdown(cellText, inlineCodeBg, inlineCodeColor, linkColor),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .widthIn(min = 120.dp, max = 220.dp)
-                            .padding(horizontal = 12.dp)
-                    )
-                }
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val availableWidthDp = maxWidth.value.coerceAtLeast(220f)
+            val columnWidthsDp = remember(headers, rows, columnCount, availableWidthDp) {
+                computeTableColumnWidthsDp(
+                    headers = headers,
+                    rows = rows,
+                    columnCount = columnCount,
+                    availableWidthDp = availableWidthDp
+                )
             }
+            val columnWidths: List<Dp> = columnWidthsDp.map { it.dp }
+            val dividerCount = (columnCount - 1).coerceAtLeast(0)
+            val totalTableWidth: Dp = (columnWidthsDp.sum() + dividerCount).dp
 
-            rows.forEach { row ->
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row(modifier = Modifier.padding(vertical = 8.dp)) {
-                    for (col in 0 until columnCount) {
-                        val cellText = row.getOrNull(col).orEmpty()
-                        Text(
-                            text = parseInlineMarkdown(cellText, inlineCodeBg, inlineCodeColor, linkColor),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(scrollState)
+                ) {
+                    Column(modifier = Modifier.width(totalTableWidth)) {
+                        // Header row
+                        Row(
                             modifier = Modifier
-                                .widthIn(min = 120.dp, max = 220.dp)
-                                .padding(horizontal = 12.dp)
+                                .width(totalTableWidth)
+                                .height(IntrinsicSize.Min)
+                                .background(headerBg)
+                        ) {
+                            for (col in 0 until columnCount) {
+                                if (col > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .fillMaxHeight()
+                                            .background(cellDividerColor)
+                                    )
+                                }
+                                val cellText = headers.getOrNull(col).orEmpty()
+                                Box(
+                                    modifier = Modifier
+                                        .width(columnWidths[col])
+                                        .fillMaxHeight()
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    Text(
+                                        text = parseInlineMarkdown(cellText, inlineCodeBg, inlineCodeColor, linkColor),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.width(totalTableWidth),
+                            thickness = 1.dp,
+                            color = dividerColor
+                        )
+
+                        // Body rows
+                        rows.forEachIndexed { rowIndex, row ->
+                            if (rowIndex > 0) {
+                                HorizontalDivider(
+                                    modifier = Modifier.width(totalTableWidth),
+                                    thickness = 1.dp,
+                                    color = cellDividerColor
+                                )
+                            }
+                            val rowBg = if (rowIndex % 2 == 1) stripeBg else Color.Transparent
+                            Row(
+                                modifier = Modifier
+                                    .width(totalTableWidth)
+                                    .height(IntrinsicSize.Min)
+                                    .background(rowBg)
+                            ) {
+                                for (col in 0 until columnCount) {
+                                    if (col > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.dp)
+                                                .fillMaxHeight()
+                                                .background(cellDividerColor)
+                                        )
+                                    }
+                                    val cellText = row.getOrNull(col).orEmpty()
+                                    Box(
+                                        modifier = Modifier
+                                            .width(columnWidths[col])
+                                            .fillMaxHeight()
+                                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                                        contentAlignment = Alignment.TopStart
+                                    ) {
+                                        Text(
+                                            text = parseInlineMarkdown(cellText, inlineCodeBg, inlineCodeColor, linkColor),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (scrollState.maxValue > 0) {
+                    HorizontalDivider(thickness = 1.dp, color = cellDividerColor)
+                    val hintText = when {
+                        scrollState.value <= 4 -> "Vuốt sang phải để xem thêm cột →"
+                        scrollState.value >= scrollState.maxValue - 4 -> "← Vuốt sang trái để quay lại"
+                        else -> "← Vuốt ngang để xem đầy đủ bảng →"
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(headerBg.copy(alpha = 0.55f))
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        Text(
+                            text = hintText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
         }
     }
+}
+
+internal fun computeTableColumnWidthsDp(
+    headers: List<String>,
+    rows: List<List<String>>,
+    columnCount: Int,
+    availableWidthDp: Float
+): List<Float> {
+    if (columnCount <= 0) return emptyList()
+
+    val dividersDp = (columnCount - 1).coerceAtLeast(0).toFloat()
+    val usableAvailable = (availableWidthDp - dividersDp).coerceAtLeast(columnCount * 60f)
+
+    val minWidths = FloatArray(columnCount)
+    val preferredWidths = FloatArray(columnCount)
+
+    for (col in 0 until columnCount) {
+        val headerLen = estimateCellDisplayLength(headers.getOrNull(col).orEmpty())
+        val maxBodyLen = rows.maxOfOrNull { estimateCellDisplayLength(it.getOrNull(col).orEmpty()) } ?: 0
+        val longestLen = maxOf(headerLen, maxBodyLen)
+
+        val headerMin = (headerLen * 7.6f + 22f).coerceIn(58f, 118f)
+        val colMin = when {
+            maxBodyLen <= 10 -> headerMin.coerceAtLeast(58f)
+            maxBodyLen <= 28 -> headerMin.coerceAtLeast(88f)
+            else -> headerMin.coerceAtLeast(136f)
+        }
+
+        val desired = when {
+            longestLen <= 10 -> colMin.coerceAtLeast((longestLen * 8.0f + 22f).coerceAtMost(96f))
+            longestLen <= 32 -> (longestLen * 5.0f + 28f).coerceIn(colMin, 140f)
+            else -> (138f + (longestLen - 32) * 1.4f).coerceIn(colMin, 224f)
+        }
+
+        minWidths[col] = colMin
+        preferredWidths[col] = desired
+    }
+
+    val preferredSum = preferredWidths.sum()
+    val minSum = minWidths.sum()
+
+    // 1. Table fits comfortably -> expand proportionally to fill container width cleanly.
+    if (preferredSum <= usableAvailable) {
+        val extra = usableAvailable - preferredSum
+        val weightSum = preferredSum.coerceAtLeast(1f)
+        return List(columnCount) { col ->
+            preferredWidths[col] + extra * (preferredWidths[col] / weightSum)
+        }
+    }
+
+    // 2. Slightly wider than container, but still readable if compressed to minWidths -> fit without horizontal scroll!
+    if (minSum <= usableAvailable && columnCount <= 3) {
+        val slackAvailable = usableAvailable - minSum
+        val totalSlack = (preferredSum - minSum).coerceAtLeast(1f)
+        return List(columnCount) { col ->
+            val colSlack = (preferredWidths[col] - minWidths[col]).coerceAtLeast(0f)
+            minWidths[col] + slackAvailable * (colSlack / totalSlack)
+        }
+    }
+
+    // 3. Truly wide table -> keep readable fixed column widths and scroll horizontally.
+    return preferredWidths.toList()
+}
+
+private val INLINE_MD_SYNTAX_REGEX = Regex("""\*\*|__|~~|`""")
+
+private fun estimateCellDisplayLength(cell: String): Int {
+    if (cell.isBlank()) return 0
+    val plain = INLINE_MD_SYNTAX_REGEX.replace(cell, "")
+    return plain.lines().maxOfOrNull { it.trim().length } ?: 0
 }
 
 internal fun parseInlineMarkdown(

@@ -83,6 +83,13 @@ interface VectorStoreService {
         processingVersion: Int,
         maxChunks: Int
     ): List<DocumentChunk>
+
+    fun getChunksByIndexes(
+        documentId: UUID,
+        userId: UUID,
+        processingVersion: Int,
+        chunkIndexes: Set<Int>
+    ): List<DocumentChunk> = emptyList()
 }
 
 @Service
@@ -390,6 +397,90 @@ class QdrantVectorStoreService(
         return collected
             .distinctBy { it.pointId }
             .sortedWith(compareBy<DocumentChunk>({ it.pageNumber }, { it.chunkIndex }))
+    }
+
+    override fun getChunksByIndexes(
+        documentId: UUID,
+        userId: UUID,
+        processingVersion: Int,
+        chunkIndexes: Set<Int>
+    ): List<DocumentChunk> {
+        val validIndexes = chunkIndexes.filter { it >= 0 }.distinct()
+        if (validIndexes.isEmpty()) return emptyList()
+
+        val client = qdrantClientProvider.ifAvailable ?: return emptyList()
+        val timeout = processingProperties.qdrantTimeout
+        val timeoutMs = timeout.toMillis()
+
+        val indexOrFilter = Common.Filter.newBuilder()
+        for (idx in validIndexes) {
+            indexOrFilter.addShould(ConditionFactory.match(FIELD_CHUNK_INDEX, idx.toLong()))
+        }
+
+        val filter = Common.Filter.newBuilder()
+            .addMust(ConditionFactory.matchKeyword(FIELD_DOCUMENT_ID, documentId.toString()))
+            .addMust(ConditionFactory.matchKeyword(FIELD_USER_ID, userId.toString()))
+            .addMust(ConditionFactory.match(FIELD_PROCESSING_VERSION, processingVersion.toLong()))
+            .addMust(ConditionFactory.filter(indexOrFilter.build()))
+            .build()
+
+        val request = Points.ScrollPoints.newBuilder()
+            .setCollectionName(collectionName)
+            .setFilter(filter)
+            .setLimit(validIndexes.size)
+            .setWithPayload(WithPayloadSelectorFactory.enable(true))
+            .setWithVectors(WithVectorsSelectorFactory.enable(false))
+            .build()
+
+        val response = try {
+            client.scrollAsync(request, timeout).get(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (ex: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return emptyList()
+        } catch (ex: Exception) {
+            log.warn(
+                "Neighbor chunk lookup failed for documentId={} version={} indexes={}: {}",
+                documentId,
+                processingVersion,
+                validIndexes,
+                ex.javaClass.simpleName
+            )
+            return emptyList()
+        }
+
+        val expectedIndexSet = validIndexes.toSet()
+        return response.resultList.mapNotNull { point ->
+            val pointUuid = parsePointUuid(point.id) ?: return@mapNotNull null
+            val payload = point.payloadMap
+            val content = payload[contentFieldName]?.stringValue?.trim()
+            if (content.isNullOrEmpty()) return@mapNotNull null
+
+            val payloadDocId = payload[FIELD_DOCUMENT_ID]?.stringValue
+            val payloadUserId = payload[FIELD_USER_ID]?.stringValue
+            val payloadVersion = payload[FIELD_PROCESSING_VERSION]?.integerValue?.toInt()
+            if (payloadDocId != documentId.toString() || payloadUserId != userId.toString() || payloadVersion != processingVersion) {
+                return@mapNotNull null
+            }
+
+            val pageNumber = (payload[FIELD_PAGE_NUMBER]?.integerValue?.toInt() ?: 1).coerceAtLeast(1)
+            val chunkIndex = (payload[FIELD_CHUNK_INDEX]?.integerValue?.toInt() ?: -1)
+            if (chunkIndex !in expectedIndexSet) return@mapNotNull null
+
+            val chunkId = payload[FIELD_CHUNK_ID]?.stringValue
+                ?: DocumentChunk.buildChunkId(documentId, processingVersion, pageNumber, chunkIndex)
+
+            DocumentChunk(
+                pointId = pointUuid,
+                chunkId = chunkId,
+                documentId = documentId,
+                userId = userId,
+                pageNumber = pageNumber,
+                chunkIndex = chunkIndex,
+                processingVersion = processingVersion,
+                content = content,
+                estimatedTokens = 0
+            )
+        }.sortedBy { it.chunkIndex }
     }
 
     private fun parsePointUuid(pointId: Common.PointId): UUID? = try {

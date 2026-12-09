@@ -114,28 +114,35 @@ app:
       base-url: https://openrouter.ai/api/v1
       api-key: ${OPENROUTER_API_KEY:}
       model: ${OPENROUTER_MODEL:}
-      timeout: ${OPENROUTER_TIMEOUT:60s}
-      max-tokens: ${OPENROUTER_MAX_TOKENS:1024}
+      timeout: ${OPENROUTER_TIMEOUT:90s}
+      max-tokens: ${OPENROUTER_MAX_TOKENS:2048}
       temperature: ${OPENROUTER_TEMPERATURE:0.2}
       max-retries: ${OPENROUTER_MAX_RETRIES:2}
       retry-delay-ms: ${OPENROUTER_RETRY_DELAY_MS:500}
       app-name: ${OPENROUTER_APP_NAME:StudyMind}
       site-url: ${OPENROUTER_SITE_URL:}
     rag:
-      top-k: ${RAG_TOP_K:5}
-      similarity-threshold: ${RAG_SIMILARITY_THRESHOLD:0.35}
+      top-k: ${RAG_TOP_K:8}
+      candidate-top-k: ${RAG_CANDIDATE_TOP_K:20}
+      similarity-threshold: ${RAG_SIMILARITY_THRESHOLD:0.30}
+      lexical-weight: ${RAG_LEXICAL_WEIGHT:0.18}
+      query-rewriting-enabled: ${RAG_QUERY_REWRITING_ENABLED:true}
+      neighbor-expansion-enabled: ${RAG_NEIGHBOR_EXPANSION_ENABLED:true}
+      max-neighbor-expansion-chunks: ${RAG_MAX_NEIGHBOR_EXPANSION_CHUNKS:3}
       max-documents-per-conversation: ${RAG_MAX_DOCS_PER_CONVERSATION:10}
-      max-history-messages: ${RAG_MAX_HISTORY_MESSAGES:6}
-      max-context-characters: ${RAG_MAX_CONTEXT_CHARS:12000}
-      max-history-characters: ${RAG_MAX_HISTORY_CHARS:4000}
+      max-history-messages: ${RAG_MAX_HISTORY_MESSAGES:8}
+      max-context-characters: ${RAG_MAX_CONTEXT_CHARS:18000}
+      max-history-characters: ${RAG_MAX_HISTORY_CHARS:6000}
       max-excerpt-characters: ${RAG_MAX_EXCERPT_CHARS:500}
       max-question-characters: ${RAG_MAX_QUESTION_CHARS:2000}
     summary:
-      max-group-characters: ${SUMMARY_MAX_GROUP_CHARS:10000}
-      max-groups: ${SUMMARY_MAX_GROUPS:12}
-      max-chunks-to-summarize: ${SUMMARY_MAX_CHUNKS:400}
-      max-reduce-input-characters: ${SUMMARY_MAX_REDUCE_CHARS:14000}
-      max-llm-calls: ${SUMMARY_MAX_LLM_CALLS:15}
+      max-group-characters: ${SUMMARY_MAX_GROUP_CHARS:20000}
+      max-groups: ${SUMMARY_MAX_GROUPS:16}
+      max-chunks-to-summarize: ${SUMMARY_MAX_CHUNKS:600}
+      max-reduce-input-characters: ${SUMMARY_MAX_REDUCE_CHARS:28000}
+      max-llm-calls: ${SUMMARY_MAX_LLM_CALLS:20}
+      max-tokens: ${SUMMARY_MAX_TOKENS:3072}
+      short-max-tokens: ${SUMMARY_SHORT_MAX_TOKENS:1024}
 
 springdoc:
   api-docs:

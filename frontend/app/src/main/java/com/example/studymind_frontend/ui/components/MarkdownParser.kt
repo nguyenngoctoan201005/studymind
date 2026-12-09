@@ -20,7 +20,8 @@ object MarkdownParser {
     private val BULLET_REGEX = Regex("""^(\s*)[-*+]\s+(.+)$""")
     private val ORDERED_REGEX = Regex("""^(\s*)(\d+)[.)]\s+(.+)$""")
     private val HORIZONTAL_RULE_REGEX = Regex("""^\s*([-*_])\s*\1\s*\1[\s\-*_]*$""")
-    private val TABLE_SEPARATOR_REGEX = Regex("""^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$""")
+    private val TABLE_SEPARATOR_REGEX = Regex("""^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)+\|?\s*$""")
+    private val HTML_BR_REGEX = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE)
 
     fun parse(markdown: String): List<MarkdownBlock> {
         if (markdown.isBlank()) return emptyList()
@@ -152,7 +153,35 @@ object MarkdownParser {
     }
 
     private fun splitTableRow(line: String): List<String> {
-        val stripped = line.trim().removePrefix("|").removeSuffix("|")
-        return stripped.split("|").map { it.trim() }
+        val trimmed = line.trim()
+        val start = if (trimmed.startsWith("|")) 1 else 0
+        val end = if (trimmed.endsWith("|") && !trimmed.endsWith("\\|")) trimmed.length - 1 else trimmed.length
+        if (start >= end) return emptyList()
+
+        val content = trimmed.substring(start, end)
+        val cells = mutableListOf<String>()
+        val current = StringBuilder()
+        var i = 0
+        while (i < content.length) {
+            if (content[i] == '\\' && i + 1 < content.length && content[i + 1] == '|') {
+                current.append('|')
+                i += 2
+            } else if (content[i] == '|') {
+                cells.add(cleanTableCell(current.toString()))
+                current.setLength(0)
+                i++
+            } else {
+                current.append(content[i])
+                i++
+            }
+        }
+        cells.add(cleanTableCell(current.toString()))
+        return cells
     }
+
+    private fun cleanTableCell(raw: String): String =
+        HTML_BR_REGEX.replace(raw.trim(), "\n")
+            .lines()
+            .joinToString("\n") { it.trim() }
+            .trim()
 }

@@ -125,9 +125,11 @@ class PdfExtractionService(
             throw BusinessException(ErrorCode.PDF_EMPTY_CONTENT)
         }
 
+        val cleanedPages = textPreprocessingService.stripRepeatedHeadersAndFooters(extractedPages)
+
         return PdfExtractionResult(
             totalPages = totalPages,
-            pages = extractedPages
+            pages = cleanedPages
         )
     }
 

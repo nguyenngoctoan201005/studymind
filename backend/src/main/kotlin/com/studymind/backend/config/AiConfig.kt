@@ -16,7 +16,7 @@ class OpenRouterProperties(
     val apiKey: String = "",
     val model: String = "",
     val timeout: Duration = Duration.ofSeconds(60),
-    val maxTokens: Int = 1024,
+    val maxTokens: Int = 2048,
     val temperature: Double = 0.2,
     val maxRetries: Int = 2,
     val retryDelayMs: Long = 500,
@@ -31,7 +31,7 @@ class OpenRouterProperties(
         require(!timeout.isZero && !timeout.isNegative) {
             "app.ai.openrouter.timeout must be positive"
         }
-        require(maxTokens in 64..8192) { "app.ai.openrouter.max-tokens must be between 64 and 8192" }
+        require(maxTokens in 64..16_384) { "app.ai.openrouter.max-tokens must be between 64 and 16384" }
         require(temperature in 0.0..2.0) { "app.ai.openrouter.temperature must be between 0.0 and 2.0" }
         require(maxRetries in 0..5) { "app.ai.openrouter.max-retries must be between 0 and 5" }
         require(retryDelayMs >= 0) { "app.ai.openrouter.retry-delay-ms must be >= 0" }

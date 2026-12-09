@@ -41,8 +41,16 @@ data class LlmResult(
     val modelName: String
 )
 
+data class LlmGenerationOptions(
+    val maxTokens: Int? = null,
+    val temperature: Double? = null
+)
+
 interface LlmService {
     fun generate(messages: List<LlmMessage>): LlmResult
+
+    fun generate(messages: List<LlmMessage>, options: LlmGenerationOptions): LlmResult =
+        generate(messages)
 }
 
 @Service
@@ -54,21 +62,37 @@ class OpenRouterLlmService(
     private val log = LoggerFactory.getLogger(OpenRouterLlmService::class.java)
     private val timeoutExecutor = Executors.newVirtualThreadPerTaskExecutor()
 
-    override fun generate(messages: List<LlmMessage>): LlmResult {
+    override fun generate(messages: List<LlmMessage>): LlmResult =
+        generate(messages, LlmGenerationOptions())
+
+    override fun generate(messages: List<LlmMessage>, options: LlmGenerationOptions): LlmResult {
         require(messages.isNotEmpty()) { "LLM prompt messages must not be empty" }
 
         val configuredModel = openRouterProperties.model.trim()
+        val effectiveMaxTokens = (options.maxTokens ?: openRouterProperties.maxTokens).coerceIn(64, 16_384)
+        val effectiveTemperature = (options.temperature ?: openRouterProperties.temperature).coerceIn(0.0, 2.0)
         val springChatModel = chatModelProvider.ifAvailable
 
         if (springChatModel != null) {
             return invokeWithRetry("Spring AI OpenRouter ChatModel") {
-                invokeSpringAiChatModel(springChatModel, messages, configuredModel)
+                invokeSpringAiChatModel(
+                    chatModel = springChatModel,
+                    messages = messages,
+                    configuredModel = configuredModel,
+                    maxTokens = effectiveMaxTokens,
+                    temperature = effectiveTemperature
+                )
             }
         }
 
         if (openRouterProperties.apiKey.isNotBlank() && configuredModel.isNotBlank()) {
             return invokeWithRetry("OpenRouter REST Chat Completions") {
-                invokeOpenRouterRest(messages, configuredModel)
+                invokeOpenRouterRest(
+                    messages = messages,
+                    model = configuredModel,
+                    maxTokens = effectiveMaxTokens,
+                    temperature = effectiveTemperature
+                )
             }
         }
 
@@ -81,7 +105,9 @@ class OpenRouterLlmService(
     private fun invokeSpringAiChatModel(
         chatModel: ChatModel,
         messages: List<LlmMessage>,
-        configuredModel: String
+        configuredModel: String,
+        maxTokens: Int,
+        temperature: Double
     ): LlmResult {
         val springMessages: List<Message> = messages.map { msg ->
             when (msg.role) {
@@ -92,8 +118,8 @@ class OpenRouterLlmService(
         }
 
         val optionsBuilder = OpenAiChatOptions.builder()
-            .maxTokens(openRouterProperties.maxTokens)
-            .temperature(openRouterProperties.temperature)
+            .maxTokens(maxTokens)
+            .temperature(temperature)
         if (configuredModel.isNotBlank()) {
             optionsBuilder.model(configuredModel)
         }
@@ -112,7 +138,9 @@ class OpenRouterLlmService(
 
     private fun invokeOpenRouterRest(
         messages: List<LlmMessage>,
-        model: String
+        model: String,
+        maxTokens: Int,
+        temperature: Double
     ): LlmResult {
         val timeoutMs = openRouterProperties.timeout.toMillis().toInt()
         val factory = SimpleClientHttpRequestFactory().apply {
@@ -128,8 +156,8 @@ class OpenRouterLlmService(
         val payload = mapOf(
             "model" to model,
             "messages" to messages.map { mapOf("role" to it.role.name.lowercase(), "content" to it.content) },
-            "max_tokens" to openRouterProperties.maxTokens,
-            "temperature" to openRouterProperties.temperature
+            "max_tokens" to maxTokens,
+            "temperature" to temperature
         )
 
         val requestSpec = restClient.post()

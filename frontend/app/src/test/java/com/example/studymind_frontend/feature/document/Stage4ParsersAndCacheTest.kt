@@ -4,6 +4,7 @@ import com.example.studymind_frontend.core.storage.DefaultPdfCacheManager
 import com.example.studymind_frontend.feature.document.data.remote.ContentDispositionParser
 import com.example.studymind_frontend.ui.components.MarkdownBlock
 import com.example.studymind_frontend.ui.components.MarkdownParser
+import com.example.studymind_frontend.ui.components.computeTableColumnWidthsDp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -53,6 +54,44 @@ class Stage4ParsersAndCacheTest {
         assertEquals("kotlin", (blocks[7] as MarkdownBlock.CodeBlock).language)
         assertEquals("val x = 42", (blocks[7] as MarkdownBlock.CodeBlock).code)
         assertTrue(blocks[8] is MarkdownBlock.HorizontalRule)
+    }
+
+    @Test
+    fun `table parser handles br line breaks, escaped pipes, and single-dash separators`() {
+        val md = """
+            | Khái niệm | Nội dung chính | Nguồn |
+            | - | --- | - |
+            | **A \| B** | Ý 1<br>Ý 2<br/>Ý 3 | [1] |
+        """.trimIndent()
+
+        val blocks = MarkdownParser.parse(md)
+        assertEquals(1, blocks.size)
+        val table = blocks.single() as MarkdownBlock.Table
+        assertEquals(listOf("Khái niệm", "Nội dung chính", "Nguồn"), table.headers)
+        assertEquals(listOf("**A | B**", "Ý 1\nÝ 2\nÝ 3", "[1]"), table.rows.single())
+    }
+
+    @Test
+    fun `table column width computation fits 3-column academic tables cleanly and gives prose column priority`() {
+        val headers = listOf("Khái niệm", "Nội dung chính", "Nguồn")
+        val rows = listOf(
+            listOf("**Độc lập, tự chủ**", "Chính sách đối ngoại phải độc lập, tự chủ, không phụ thuộc vào bất kỳ quốc gia nào.", "[1]"),
+            listOf("**Đa phương hóa & đa dạng hóa**", "Thúc đẩy quan hệ đa phương, đa dạng với mọi quốc gia, tổ chức quốc tế và các Đảng cầm quyền.", "[2]")
+        )
+
+        val widths = computeTableColumnWidthsDp(
+            headers = headers,
+            rows = rows,
+            columnCount = 3,
+            availableWidthDp = 330f
+        )
+
+        assertEquals(3, widths.size)
+        // Prose column should be widest, source column should stay compact
+        assertTrue(widths[1] > widths[0])
+        assertTrue(widths[0] > widths[2])
+        // Total widths + 2 dividers should fit neatly in 330dp on mobile
+        assertEquals(328f, widths.sum(), 0.5f)
     }
 
     @Test
