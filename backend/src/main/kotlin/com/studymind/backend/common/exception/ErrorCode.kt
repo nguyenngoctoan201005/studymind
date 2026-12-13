@@ -56,7 +56,7 @@ enum class ErrorCode(
     FILE_NOT_FOUND("STORAGE_404", "Stored file not found", HttpStatus.NOT_FOUND),
     EMPTY_FILE("STORAGE_400_EMPTY_FILE", "Uploaded file must not be empty", HttpStatus.BAD_REQUEST),
     INVALID_PDF_FILE("STORAGE_400_INVALID_PDF", "Uploaded file is not a valid PDF document", HttpStatus.BAD_REQUEST),
-    UNSUPPORTED_FILE_TYPE("STORAGE_415_FILE_TYPE", "Only PDF files are supported", HttpStatus.UNSUPPORTED_MEDIA_TYPE),
+    UNSUPPORTED_FILE_TYPE("STORAGE_415_FILE_TYPE", "Only PDF, PPTX, and DOCX files are supported", HttpStatus.UNSUPPORTED_MEDIA_TYPE),
     INVALID_FILE_PATH("STORAGE_400_INVALID_PATH", "Invalid storage path", HttpStatus.BAD_REQUEST),
     FILE_TOO_LARGE("STORAGE_413_FILE_TOO_LARGE", "Uploaded file exceeds the maximum allowed size", HttpStatus.CONTENT_TOO_LARGE),
     STORAGE_ERROR("STORAGE_500", "File storage operation failed", HttpStatus.INTERNAL_SERVER_ERROR),
@@ -71,5 +71,22 @@ enum class ErrorCode(
     RAG_PROCESSING_ERROR("RAG_500", "Failed to process RAG request", HttpStatus.INTERNAL_SERVER_ERROR),
     EMBEDDING_SERVICE_ERROR("AI_503_EMBEDDING", "Embedding service is unavailable", HttpStatus.SERVICE_UNAVAILABLE),
     LLM_SERVICE_ERROR("AI_503_LLM", "AI language model service is unavailable", HttpStatus.SERVICE_UNAVAILABLE),
-    VECTOR_DB_ERROR("VECTOR_503", "Vector database is unavailable", HttpStatus.SERVICE_UNAVAILABLE)
+    VECTOR_DB_ERROR("VECTOR_503", "Vector database is unavailable", HttpStatus.SERVICE_UNAVAILABLE),
+
+    // Active Learning: Quiz
+    QUIZ_NOT_FOUND("QUIZ_404", "Quiz not found", HttpStatus.NOT_FOUND),
+    QUIZ_ATTEMPT_NOT_FOUND("QUIZ_404_ATTEMPT", "Quiz attempt not found", HttpStatus.NOT_FOUND),
+    QUIZ_ATTEMPT_ALREADY_COMPLETED("QUIZ_409_COMPLETED", "Quiz attempt has already been submitted", HttpStatus.CONFLICT),
+    QUIZ_SOURCE_EMPTY("QUIZ_422_EMPTY_SOURCE", "No indexed content available in the selected document or page range", HttpStatus.UNPROCESSABLE_CONTENT),
+    QUIZ_GENERATION_FAILED("QUIZ_502_GENERATION", "Failed to generate valid quiz questions from AI response", HttpStatus.BAD_GATEWAY),
+
+    // Active Learning: Flashcards
+    FLASHCARD_DECK_NOT_FOUND("FLASHCARD_404_DECK", "Flashcard deck not found", HttpStatus.NOT_FOUND),
+    FLASHCARD_NOT_FOUND("FLASHCARD_404_CARD", "Flashcard not found", HttpStatus.NOT_FOUND),
+    FLASHCARD_SOURCE_EMPTY("FLASHCARD_422_EMPTY_SOURCE", "No indexed content available to generate flashcards", HttpStatus.UNPROCESSABLE_CONTENT),
+    FLASHCARD_GENERATION_FAILED("FLASHCARD_502_GENERATION", "Failed to generate valid flashcards from AI response", HttpStatus.BAD_GATEWAY),
+
+    // Deep Reading: Bookmarks & Study Notes
+    BOOKMARK_NOT_FOUND("NOTE_404_BOOKMARK", "Bookmark not found", HttpStatus.NOT_FOUND),
+    NOTE_NOT_FOUND("NOTE_404", "Study note not found", HttpStatus.NOT_FOUND)
 }

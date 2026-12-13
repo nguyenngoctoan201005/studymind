@@ -6,7 +6,10 @@ data class Subject(
     val description: String?,
     val documentCount: Long,
     val createdAt: String,
-    val updatedAt: String
+    val updatedAt: String,
+    val examDate: String? = null,
+    val daysUntilExam: Long? = null,
+    val targetWeeklyMinutes: Int = 180
 )
 
 enum class SubjectSortOption(val apiValue: String, val label: String) {

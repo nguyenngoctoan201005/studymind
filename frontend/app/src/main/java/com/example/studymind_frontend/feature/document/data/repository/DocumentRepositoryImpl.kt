@@ -21,10 +21,14 @@ import com.example.studymind_frontend.feature.document.data.remote.ContentDispos
 import com.example.studymind_frontend.feature.document.data.remote.DocumentApi
 import com.example.studymind_frontend.feature.document.data.remote.ProgressRequestBody
 import com.example.studymind_frontend.feature.document.data.remote.UpdateDocumentRequestDto
+import com.example.studymind_frontend.feature.document.data.remote.UpdateReadingProgressRequestDto
 import com.example.studymind_frontend.feature.document.data.storage.PdfDeviceSaver
+import com.example.studymind_frontend.feature.document.domain.model.DocumentExtractedPage
 import com.example.studymind_frontend.feature.document.domain.model.DocumentItem
+import com.example.studymind_frontend.feature.document.domain.model.DocumentPagesData
 import com.example.studymind_frontend.feature.document.domain.model.DocumentProcessingTicket
 import com.example.studymind_frontend.feature.document.domain.model.DocumentQuery
+import com.example.studymind_frontend.feature.document.domain.model.DocumentSourceFormat
 import com.example.studymind_frontend.feature.document.domain.model.DocumentStatus
 import com.example.studymind_frontend.feature.document.domain.model.DocumentStatusSnapshot
 import com.example.studymind_frontend.feature.document.domain.model.DocumentUploadOutcome
@@ -97,8 +101,18 @@ class DocumentRepositoryImpl @Inject constructor(
             .substringAfterLast('\\')
             .ifBlank { "document.pdf" }
 
+        val resolvedMime = when {
+            safeFileName.lowercase().endsWith(".pptx") -> DocumentSourceFormat.PPTX.mimeType
+            safeFileName.lowercase().endsWith(".docx") -> DocumentSourceFormat.DOCX.mimeType
+            !payload.mimeType.isNullOrBlank() -> payload.mimeType
+            else -> DocumentSourceFormat.PDF.mimeType
+        }
+        val uploadMediaType = runCatching { resolvedMime.toMediaType() }
+            .getOrDefault(ProgressRequestBody.PDF_MEDIA_TYPE)
+
         val fileBody = ProgressRequestBody(
             contentLengthBytes = payload.sizeBytes,
+            mediaType = uploadMediaType,
             openStream = payload.openStream,
             onProgress = { written, total ->
                 val fraction = if (total > 0L) {
@@ -154,6 +168,25 @@ class DocumentRepositoryImpl @Inject constructor(
             safeApiCall(json) { documentApi.getDocumentDetail(id) }.map { it.toDomain() }
         }
 
+    override suspend fun getDocumentPages(documentId: String): AppResult<DocumentPagesData> =
+        withContext(dispatchers.io) {
+            safeApiCall(json) { documentApi.getDocumentPages(documentId) }.map { dto ->
+                DocumentPagesData(
+                    documentId = dto.documentId,
+                    title = dto.title,
+                    sourceFormat = DocumentSourceFormat.fromRaw(dto.sourceFormat),
+                    totalPages = dto.totalPages,
+                    pages = dto.pages.map { p ->
+                        DocumentExtractedPage(
+                            pageNumber = p.pageNumber,
+                            pageTitle = p.pageTitle,
+                            content = p.content
+                        )
+                    }
+                )
+            }
+        }
+
     override suspend fun renameDocument(id: String, newTitle: String): AppResult<DocumentItem> =
         withContext(dispatchers.io) {
             safeApiCall(json) {
@@ -172,6 +205,18 @@ class DocumentRepositoryImpl @Inject constructor(
             documentApi.assignDocumentSubject(
                 id = id,
                 request = AssignDocumentSubjectRequestDto(subjectId = subjectId)
+            )
+        }.map { it.toDomain() }
+    }
+
+    override suspend fun updateReadingProgress(
+        id: String,
+        lastReadPage: Int
+    ): AppResult<DocumentItem> = withContext(dispatchers.io) {
+        safeApiCall(json) {
+            documentApi.updateReadingProgress(
+                id = id,
+                request = UpdateReadingProgressRequestDto(lastReadPage = lastReadPage)
             )
         }.map { it.toDomain() }
     }

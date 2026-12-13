@@ -15,9 +15,14 @@ import com.studymind.backend.common.response.PageResponse
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
+import org.springframework.http.MediaType
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
+import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Service
 class ChatMessageService(
@@ -31,6 +36,9 @@ class ChatMessageService(
     private val conversationLockRegistry: ConversationLockRegistry
 ) {
     private val log = LoggerFactory.getLogger(ChatMessageService::class.java)
+    private val streamExecutor = Executors.newVirtualThreadPerTaskExecutor()
+
+    private class ClientDisconnectedException : RuntimeException("SSE client disconnected")
 
     fun sendMessage(
         userId: UUID,
@@ -50,7 +58,8 @@ class ChatMessageService(
                 question = question,
                 userId = context.userId,
                 scopes = context.scopes,
-                recentHistory = context.recentHistory
+                recentHistory = context.recentHistory,
+                studyMode = context.studyMode
             )
 
             val saved = chatPersistenceService.commitQuestionAndAnswer(
@@ -73,6 +82,160 @@ class ChatMessageService(
         }
     }
 
+    fun streamMessage(
+        userId: UUID,
+        conversationId: UUID,
+        request: AskQuestionRequest
+    ): SseEmitter {
+        val question = validateQuestion(request.content)
+        val context = chatPersistenceService.prepareAskContext(userId, conversationId)
+
+        if (!conversationLockRegistry.tryAcquire(conversationId)) {
+            throw BusinessException(ErrorCode.CONVERSATION_GENERATION_IN_PROGRESS)
+        }
+
+        val emitter = SseEmitter(SSE_TIMEOUT_MS)
+        val lockReleased = AtomicBoolean(false)
+        val clientDisconnected = AtomicBoolean(false)
+
+        fun releaseLockOnce() {
+            if (lockReleased.compareAndSet(false, true)) {
+                conversationLockRegistry.release(conversationId)
+            }
+        }
+
+        emitter.onCompletion {
+            clientDisconnected.set(true)
+            releaseLockOnce()
+        }
+        emitter.onTimeout {
+            clientDisconnected.set(true)
+            releaseLockOnce()
+        }
+        emitter.onError {
+            clientDisconnected.set(true)
+            releaseLockOnce()
+        }
+
+        fun sendEventOrAbort(name: String, payload: Any) {
+            if (clientDisconnected.get()) {
+                throw ClientDisconnectedException()
+            }
+            try {
+                emitter.send(
+                    SseEmitter.event()
+                        .name(name)
+                        .data(payload, MediaType.APPLICATION_JSON)
+                )
+            } catch (ex: IOException) {
+                clientDisconnected.set(true)
+                throw ClientDisconnectedException()
+            } catch (ex: IllegalStateException) {
+                clientDisconnected.set(true)
+                throw ClientDisconnectedException()
+            }
+        }
+
+        streamExecutor.execute {
+            try {
+                val ragResponse = ragService.streamAnswerQuestion(
+                    question = question,
+                    userId = context.userId,
+                    scopes = context.scopes,
+                    recentHistory = context.recentHistory,
+                    studyMode = context.studyMode,
+                    onStatus = { stage, message ->
+                        sendEventOrAbort("status", mapOf("stage" to stage, "message" to message))
+                    },
+                    onCandidateSources = { citations ->
+                        val sourceDtos = citations.map { c ->
+                            MessageSourceResponse(
+                                id = UUID.randomUUID(),
+                                documentId = c.documentId,
+                                documentName = c.documentName,
+                                qdrantPointId = c.qdrantPointId,
+                                pageNumber = c.pageNumber,
+                                excerpt = c.excerpt,
+                                relevanceScore = c.relevanceScore,
+                                processingVersion = c.processingVersion,
+                                sourceOrder = c.sourceOrder
+                            )
+                        }
+                        sendEventOrAbort("sources", sourceDtos)
+                    },
+                    onDelta = { deltaText ->
+                        sendEventOrAbort("delta", mapOf("text" to deltaText))
+                    }
+                )
+
+                if (clientDisconnected.get()) {
+                    throw ClientDisconnectedException()
+                }
+
+                val saved = chatPersistenceService.commitQuestionAndAnswer(
+                    context = context,
+                    question = question,
+                    ragResponse = ragResponse
+                )
+
+                sendEventOrAbort("done", saved)
+                emitter.complete()
+
+                log.info(
+                    "Streamed RAG answer messageId={} conversationId={} docScopeCount={} sources={} fallback={}",
+                    saved.id,
+                    conversationId,
+                    context.scopes.size,
+                    saved.sources.size,
+                    ragResponse.usedNoContextFallback
+                )
+            } catch (_: ClientDisconnectedException) {
+                log.info("SSE client disconnected during generation conversationId={}", conversationId)
+                runCatching { emitter.complete() }
+            } catch (ex: BusinessException) {
+                log.warn("SSE chat stream business error conversationId={} code={}", conversationId, ex.errorCode.code)
+                if (!clientDisconnected.get()) {
+                    runCatching {
+                        emitter.send(
+                            SseEmitter.event()
+                                .name("error")
+                                .data(
+                                    mapOf(
+                                        "code" to ex.errorCode.code,
+                                        "message" to ex.message
+                                    ),
+                                    MediaType.APPLICATION_JSON
+                                )
+                        )
+                    }
+                    runCatching { emitter.complete() }
+                }
+            } catch (ex: Throwable) {
+                log.error("SSE chat stream unexpected error conversationId={}", conversationId, ex)
+                if (!clientDisconnected.get()) {
+                    runCatching {
+                        emitter.send(
+                            SseEmitter.event()
+                                .name("error")
+                                .data(
+                                    mapOf(
+                                        "code" to ErrorCode.LLM_SERVICE_ERROR.code,
+                                        "message" to "Không thể tạo phản hồi AI lúc này. Vui lòng thử lại."
+                                    ),
+                                    MediaType.APPLICATION_JSON
+                                )
+                        )
+                    }
+                    runCatching { emitter.complete() }
+                }
+            } finally {
+                releaseLockOnce()
+            }
+        }
+
+        return emitter
+    }
+
     fun regenerateMessage(
         userId: UUID,
         messageId: UUID
@@ -90,7 +253,8 @@ class ChatMessageService(
                 question = context.userQuestion,
                 userId = context.userId,
                 scopes = context.scopes,
-                recentHistory = context.recentHistory
+                recentHistory = context.recentHistory,
+                studyMode = context.studyMode
             )
 
             val updated = chatPersistenceService.commitRegeneratedAnswer(
@@ -246,6 +410,7 @@ class ChatMessageService(
         const val DEFAULT_SIZE = 20
         const val MAX_PAGE_SIZE = 100
         const val DEFAULT_SORT = "messageOrder,asc"
+        private const val SSE_TIMEOUT_MS = 180_000L
 
         private val ALLOWED_SORT_FIELDS = setOf("messageOrder", "createdAt")
     }

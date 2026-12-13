@@ -6,11 +6,13 @@ import com.example.studymind_frontend.core.common.ApiErrorCode
 import com.example.studymind_frontend.core.common.AppError
 import com.example.studymind_frontend.core.common.AppResult
 import com.example.studymind_frontend.core.common.UiErrorMapper
+import com.example.studymind_frontend.core.storage.ReminderPreferences
 import com.example.studymind_frontend.core.storage.ThemeMode
 import com.example.studymind_frontend.core.storage.ThemePreferences
 import com.example.studymind_frontend.feature.auth.domain.model.UserProfile
 import com.example.studymind_frontend.feature.auth.domain.repository.AuthRepository
 import com.example.studymind_frontend.feature.auth.domain.validation.AuthValidation
+import com.example.studymind_frontend.feature.flashcard.reminder.FlashcardReminderScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -40,6 +42,7 @@ data class EditProfileSheetState(
 data class AccountUiState(
     val profileState: AccountProfileState = AccountProfileState.Loading,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val flashcardReminderEnabled: Boolean = false,
     val editSheet: EditProfileSheetState = EditProfileSheetState(),
     val isLogoutDialogVisible: Boolean = false,
     val isLoggingOut: Boolean = false
@@ -52,7 +55,9 @@ sealed interface AccountEvent {
 @HiltViewModel
 class AccountViewModel @Inject constructor(
     private val authRepository: AuthRepository,
-    private val themePreferences: ThemePreferences
+    private val themePreferences: ThemePreferences,
+    private val reminderPreferences: ReminderPreferences,
+    private val reminderScheduler: FlashcardReminderScheduler
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AccountUiState())
@@ -67,6 +72,11 @@ class AccountViewModel @Inject constructor(
         viewModelScope.launch {
             themePreferences.themeMode.collect { mode ->
                 _uiState.update { it.copy(themeMode = mode) }
+            }
+        }
+        viewModelScope.launch {
+            reminderPreferences.flashcardReminderEnabled.collect { enabled ->
+                _uiState.update { it.copy(flashcardReminderEnabled = enabled) }
             }
         }
         loadProfile()
@@ -102,6 +112,21 @@ class AccountViewModel @Inject constructor(
         _uiState.update { it.copy(themeMode = mode) }
         viewModelScope.launch {
             themePreferences.setThemeMode(mode)
+        }
+    }
+
+    fun onToggleFlashcardReminder(enabled: Boolean) {
+        if (_uiState.value.flashcardReminderEnabled == enabled) return
+        _uiState.update { it.copy(flashcardReminderEnabled = enabled) }
+        viewModelScope.launch {
+            reminderPreferences.setFlashcardReminderEnabled(enabled)
+            if (enabled) {
+                reminderScheduler.scheduleDailyReminder()
+                _events.send(AccountEvent.ShowSnackbar("Đã bật nhắc ôn tập Flashcards hằng ngày."))
+            } else {
+                reminderScheduler.cancelDailyReminder()
+                _events.send(AccountEvent.ShowSnackbar("Đã tắt nhắc ôn tập Flashcards."))
+            }
         }
     }
 

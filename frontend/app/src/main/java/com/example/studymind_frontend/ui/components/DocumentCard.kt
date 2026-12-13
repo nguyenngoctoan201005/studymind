@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,9 +21,11 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -30,11 +34,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.studymind_frontend.core.storage.ThemeMode
 import com.example.studymind_frontend.feature.document.domain.model.DocumentItem
+import com.example.studymind_frontend.feature.document.domain.model.DocumentSourceFormat
 import com.example.studymind_frontend.feature.document.domain.model.DocumentStatus
 import com.example.studymind_frontend.feature.document.domain.validation.DocumentValidation
 import com.example.studymind_frontend.ui.theme.StudyMindTheme
@@ -44,6 +51,7 @@ import com.example.studymind_frontend.ui.theme.SubjectColorPalette
 /**
  * Shared Component #5: Standard DocumentCard for S04 Library.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DocumentCard(
     document: DocumentItem,
@@ -51,6 +59,7 @@ fun DocumentCard(
     onCardClick: () -> Unit,
     onMoreClick: () -> Unit,
     onAskAiClick: () -> Unit,
+    onPracticeClick: (() -> Unit)? = null,
     onRetryClick: () -> Unit,
     onProcessNowClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -93,11 +102,26 @@ fun DocumentCard(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Metadata row: Subject tag • pages (if present) • fileSize
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    // Uniform Metadata row across PDF, DOCX, and PPTX: Format pill • Subject tag • pages/slides • fileSize
+                    FlowRow(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
                     ) {
+                        val (formatBg, formatFg) = formatBadgeColors(document.sourceFormat, isDark)
+                        Surface(
+                            shape = MaterialTheme.shapes.extraSmall,
+                            color = formatBg
+                        ) {
+                            Text(
+                                text = document.sourceFormat.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = formatFg,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+
                         if (subjectColor != null && !subjectName.isNullOrBlank()) {
                             Surface(
                                 shape = MaterialTheme.shapes.extraSmall,
@@ -132,8 +156,9 @@ fun DocumentCard(
                         }
 
                         if (document.totalPages != null && document.totalPages > 0) {
+                            val unit = if (document.sourceFormat == DocumentSourceFormat.PPTX) "slide" else "trang"
                             Text(
-                                text = "• ${document.totalPages} trang",
+                                text = "• ${document.totalPages} $unit",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -156,6 +181,46 @@ fun DocumentCard(
                 }
             }
 
+            if (document.readingProgressPercent > 0) {
+                Spacer(modifier = Modifier.height(spacing.sm))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val unitLabel = if (document.sourceFormat == DocumentSourceFormat.PPTX) "slide" else "trang"
+                        val pageDetail = if (document.lastReadPage != null && document.totalPages != null && document.totalPages > 0) {
+                            "Đang đọc $unitLabel ${document.lastReadPage}/${document.totalPages}"
+                        } else {
+                            "Tiến độ đọc"
+                        }
+                        Text(
+                            text = pageDetail,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "${document.readingProgressPercent}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { (document.readingProgressPercent / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(CircleShape)
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(spacing.md))
 
             Row(
@@ -169,22 +234,46 @@ fun DocumentCard(
 
                 when (document.status) {
                     DocumentStatus.READY -> {
-                        FilledTonalButton(
-                            onClick = onAskAiClick,
-                            enabled = !isActionBusy,
-                            shape = MaterialTheme.shapes.small,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Hỏi AI",
-                                style = MaterialTheme.typography.labelMedium
-                            )
+                            if (onPracticeClick != null) {
+                                OutlinedButton(
+                                    onClick = onPracticeClick,
+                                    enabled = !isActionBusy,
+                                    shape = MaterialTheme.shapes.small,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.School,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Ôn tập",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
+                            FilledTonalButton(
+                                onClick = onAskAiClick,
+                                enabled = !isActionBusy,
+                                shape = MaterialTheme.shapes.small,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Hỏi AI",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
                         }
                     }
 
@@ -266,6 +355,27 @@ fun DocumentCard(
                 )
             }
         }
+    }
+}
+
+private fun formatBadgeColors(
+    format: DocumentSourceFormat,
+    isDark: Boolean
+): Pair<Color, Color> = when (format) {
+    DocumentSourceFormat.PDF -> if (isDark) {
+        Color(0xFF471A1A) to Color(0xFFFCA5A5)
+    } else {
+        Color(0xFFFDE8E8) to Color(0xFFB42318)
+    }
+    DocumentSourceFormat.DOCX -> if (isDark) {
+        Color(0xFF172554) to Color(0xFF93C5FD)
+    } else {
+        Color(0xFFE6F0FF) to Color(0xFF1D4ED8)
+    }
+    DocumentSourceFormat.PPTX -> if (isDark) {
+        Color(0xFF451A03) to Color(0xFFFCD34D)
+    } else {
+        Color(0xFFFEF3C7) to Color(0xFFB45309)
     }
 }
 

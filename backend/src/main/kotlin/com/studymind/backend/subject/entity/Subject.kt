@@ -3,11 +3,13 @@ package com.studymind.backend.subject.entity
 
 import com.studymind.backend.user.entity.User
 import jakarta.persistence.*
+import org.hibernate.annotations.ColumnDefault
 import org.hibernate.annotations.CreationTimestamp
 import org.hibernate.annotations.UpdateTimestamp
 import org.hibernate.annotations.OnDelete
 import org.hibernate.annotations.OnDeleteAction
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 @Entity
@@ -25,6 +27,10 @@ import java.util.UUID
         CheckConstraint(
             name = "ck_subjects_name_not_blank",
             constraint = "length(trim(name)) > 0"
+        ),
+        CheckConstraint(
+            name = "ck_subjects_target_weekly_minutes",
+            constraint = "target_weekly_minutes >= 15 AND target_weekly_minutes <= 10080"
         )
     ]
 )
@@ -66,6 +72,13 @@ class Subject(
         columnDefinition = "TEXT"
     )
     var description: String? = null,
+
+    @Column(name = "exam_date")
+    var examDate: LocalDate? = null,
+
+    @Column(name = "target_weekly_minutes", nullable = false)
+    @ColumnDefault("180")
+    var targetWeeklyMinutes: Int = 180,
 
     @CreationTimestamp
     @Column(

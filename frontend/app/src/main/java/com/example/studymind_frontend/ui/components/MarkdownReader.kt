@@ -173,6 +173,13 @@ fun MarkdownReader(
                         )
                     }
 
+                    is MarkdownBlock.MathBlock -> {
+                        MathFormulaBlock(
+                            latex = block.latex,
+                            onCopied = onCodeCopied
+                        )
+                    }
+
                     is MarkdownBlock.Table -> {
                         MarkdownTableView(
                             headers = block.headers,
@@ -509,6 +516,32 @@ internal fun parseInlineMarkdown(
             }
         }
 
+        // Inline LaTeX math: \(...\)
+        if (text.startsWith("\\(", i)) {
+            val end = text.indexOf("\\)", i + 2)
+            if (end > i + 2) {
+                val expr = text.substring(i + 2, end)
+                if (expr.isNotBlank() && !expr.contains('\n')) {
+                    append(LatexMathFormatter.formatInlineLatex(expr))
+                    i = end + 2
+                    continue
+                }
+            }
+        }
+
+        // Inline LaTeX math: $...$ (strict currency guard: avoids $100 / $50.00)
+        if (text[i] == '$' && !text.startsWith("$$", i) && (i == 0 || text[i - 1] != '\\')) {
+            val end = findClosingSingleDollar(text, i + 1)
+            if (end > i + 1) {
+                val candidate = text.substring(i + 1, end)
+                if (LatexMathFormatter.isLikelyInlineMath(candidate)) {
+                    append(LatexMathFormatter.formatInlineLatex(candidate))
+                    i = end + 1
+                    continue
+                }
+            }
+        }
+
         // Bold: **...** or __...__
         if ((text.startsWith("**", i) || text.startsWith("__", i))) {
             val delimiter = text.substring(i, i + 2)
@@ -565,6 +598,19 @@ internal fun parseInlineMarkdown(
         append(text[i])
         i++
     }
+}
+
+private fun findClosingSingleDollar(text: String, startIndex: Int): Int {
+    var idx = startIndex
+    while (idx < text.length) {
+        val ch = text[idx]
+        if (ch == '\n') return -1
+        if (ch == '$' && (idx == 0 || text[idx - 1] != '\\') && (idx + 1 >= text.length || text[idx + 1] != '$')) {
+            return idx
+        }
+        idx++
+    }
+    return -1
 }
 
 @Preview(showBackground = true, name = "MarkdownReader - Light")

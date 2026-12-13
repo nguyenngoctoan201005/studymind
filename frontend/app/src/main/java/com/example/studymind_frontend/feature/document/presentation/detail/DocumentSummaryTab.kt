@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,15 +23,14 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,6 +84,8 @@ fun DocumentSummaryTab(
     onRetryLoad: () -> Unit,
     onRequestDeleteSummary: () -> Unit,
     onCopiedFeedback: (String) -> Unit,
+    onSaveSummaryAsNote: ((DocumentSummary) -> Unit)? = null,
+    isSavingNote: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val spacing = StudyMindThemeDefaults.spacing
@@ -96,23 +99,23 @@ fun DocumentSummaryTab(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = spacing.screenPadding, vertical = spacing.md)
     ) {
-        // 3-Mode Segmented Control: Ngắn gọn | Chi tiết | Ý chính
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            SummaryType.entries.forEachIndexed { index, type ->
-                SegmentedButton(
+        // 5-Mode Summary Chip Row: Ngắn gọn | Chi tiết | Ý chính | Thuật ngữ | Đề cương thi
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(SummaryType.entries, key = { it.name }) { type ->
+                FilterChip(
                     selected = state.selectedType == type,
                     onClick = { onSelectSummaryType(type) },
                     enabled = !state.isGenerating,
-                    shape = SegmentedButtonDefaults.itemShape(
-                        index = index,
-                        count = SummaryType.entries.size
-                    )
-                ) {
-                    Text(
-                        text = type.label,
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
+                    label = {
+                        Text(
+                            text = type.label,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                )
             }
         }
 
@@ -230,6 +233,26 @@ fun DocumentSummaryTab(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Tạo lại", style = MaterialTheme.typography.labelMedium)
+                    }
+
+                    if (onSaveSummaryAsNote != null) {
+                        OutlinedButton(
+                            onClick = { onSaveSummaryAsNote(summary) },
+                            enabled = !isSavingNote && !state.isGenerating,
+                            shape = MaterialTheme.shapes.small,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NoteAdd,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isSavingNote) "Đang lưu..." else "Lưu ghi chú",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.weight(1f))

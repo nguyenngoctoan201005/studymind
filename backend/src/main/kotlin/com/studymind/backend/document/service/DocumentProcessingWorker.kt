@@ -4,6 +4,7 @@ import com.studymind.backend.ai.chunking.ChunkingService
 import com.studymind.backend.ai.embedding.EmbeddingService
 import com.studymind.backend.ai.vectorstore.VectorStoreService
 import com.studymind.backend.common.exception.BusinessException
+import com.studymind.backend.document.enums.DocumentSourceFormat
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
@@ -14,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 @Service
 class DocumentProcessingWorker(
     private val stateService: DocumentProcessingStateService,
-    private val pdfExtractionService: PdfExtractionService,
+    private val documentExtractionService: DocumentExtractionService,
     private val chunkingService: ChunkingService,
     private val embeddingService: EmbeddingService,
     private val vectorStoreService: VectorStoreService,
@@ -59,7 +60,15 @@ class DocumentProcessingWorker(
                 }
             }
 
-            val extractionResult = pdfExtractionService.extractPages(job.filePath)
+            val extractionResult = documentExtractionService.extractPages(job.filePath, job.sourceFormat)
+
+            if (job.sourceFormat != DocumentSourceFormat.PDF) {
+                stateService.saveExtractedPages(
+                    documentId = job.documentId,
+                    processingVersion = job.processingVersion,
+                    pages = extractionResult.pages
+                )
+            }
 
             val chunks = chunkingService.chunkPages(
                 documentId = job.documentId,

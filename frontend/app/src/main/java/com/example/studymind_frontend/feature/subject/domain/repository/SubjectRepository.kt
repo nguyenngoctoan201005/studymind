@@ -19,9 +19,21 @@ interface SubjectRepository {
 
     suspend fun getSubjectDetail(id: String): AppResult<Subject>
 
-    suspend fun createSubject(name: String, description: String?): AppResult<Subject>
+    suspend fun createSubject(
+        name: String,
+        description: String?,
+        examDate: String? = null,
+        targetWeeklyMinutes: Int? = null
+    ): AppResult<Subject>
 
-    suspend fun updateSubject(id: String, name: String?, description: String?): AppResult<Subject>
+    suspend fun updateSubject(
+        id: String,
+        name: String?,
+        description: String?,
+        examDate: String? = null,
+        clearExamDate: Boolean = false,
+        targetWeeklyMinutes: Int? = null
+    ): AppResult<Subject>
 
     suspend fun deleteSubject(id: String): AppResult<Unit>
 }

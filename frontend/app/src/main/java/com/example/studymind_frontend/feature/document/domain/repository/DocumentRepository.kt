@@ -1,8 +1,10 @@
 package com.example.studymind_frontend.feature.document.domain.repository
 
 import androidx.paging.PagingData
+import com.example.studymind_frontend.core.common.AppError
 import com.example.studymind_frontend.core.common.AppResult
 import com.example.studymind_frontend.feature.document.domain.model.DocumentItem
+import com.example.studymind_frontend.feature.document.domain.model.DocumentPagesData
 import com.example.studymind_frontend.feature.document.domain.model.DocumentProcessingTicket
 import com.example.studymind_frontend.feature.document.domain.model.DocumentQuery
 import com.example.studymind_frontend.feature.document.domain.model.DocumentStatusSnapshot
@@ -27,9 +29,14 @@ interface DocumentRepository {
 
     suspend fun getDocumentDetail(id: String): AppResult<DocumentItem>
 
+    suspend fun getDocumentPages(documentId: String): AppResult<DocumentPagesData> =
+        AppResult.Error(AppError.Unknown())
+
     suspend fun renameDocument(id: String, newTitle: String): AppResult<DocumentItem>
 
     suspend fun assignDocumentSubject(id: String, subjectId: String?): AppResult<DocumentItem>
+
+    suspend fun updateReadingProgress(id: String, lastReadPage: Int): AppResult<DocumentItem>
 
     suspend fun getDocumentStatus(id: String): AppResult<DocumentStatusSnapshot>
 

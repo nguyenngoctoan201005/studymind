@@ -28,6 +28,7 @@ class ChatMapper {
         return ChatSessionResponse(
             id = sessionId,
             title = session.title,
+            studyMode = session.studyMode,
             documentId = primary?.id,
             document = primary,
             documentIds = summaries.map { it.id },

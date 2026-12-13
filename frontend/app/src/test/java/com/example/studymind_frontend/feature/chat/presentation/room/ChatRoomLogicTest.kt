@@ -12,8 +12,20 @@ import com.example.studymind_frontend.feature.chat.domain.model.ConversationDocu
 import com.example.studymind_frontend.feature.chat.domain.model.ConversationSortOption
 import com.example.studymind_frontend.feature.chat.domain.model.MessageRole
 import com.example.studymind_frontend.feature.chat.domain.model.MessageSource
+import com.example.studymind_frontend.feature.chat.domain.model.StudyMode
 import com.example.studymind_frontend.feature.chat.domain.repository.ChatRepository
 import com.example.studymind_frontend.feature.chat.domain.validation.ChatValidation
+import com.example.studymind_frontend.feature.flashcard.domain.model.CreatedMessageFlashcards
+import com.example.studymind_frontend.feature.flashcard.domain.model.DueFlashcardsQueue
+import com.example.studymind_frontend.feature.flashcard.domain.model.FlashcardDeckDetail
+import com.example.studymind_frontend.feature.flashcard.domain.model.FlashcardDeckSummary
+import com.example.studymind_frontend.feature.flashcard.domain.model.FlashcardItem
+import com.example.studymind_frontend.feature.flashcard.domain.model.FlashcardReviewRating
+import com.example.studymind_frontend.feature.flashcard.domain.repository.FlashcardRepository
+import com.example.studymind_frontend.feature.note.domain.model.DocumentBookmark
+import com.example.studymind_frontend.feature.note.domain.model.NoteColorTag
+import com.example.studymind_frontend.feature.note.domain.model.StudyNote
+import com.example.studymind_frontend.feature.note.domain.repository.NoteRepository
 import com.example.studymind_frontend.feature.document.domain.model.DocumentItem
 import com.example.studymind_frontend.feature.document.domain.model.DocumentProcessingTicket
 import com.example.studymind_frontend.feature.document.domain.model.DocumentQuery
@@ -165,11 +177,49 @@ class ChatRoomLogicTest {
         assertEquals(0, repo.sendCalls)
     }
 
+    @Test
+    fun `switching studyMode updates conversation state and prompt suggestions`() = runTest {
+        val repo = FakeChatRepository(conversation = readyConversation(docCount = 1))
+        val vm = createViewModel(repo)
+        advanceUntilIdle()
+
+        assertEquals(StudyMode.QA, vm.uiState.value.conversation?.studyMode)
+        vm.onSelectStudyMode(StudyMode.SOCRATIC)
+        advanceUntilIdle()
+
+        assertEquals(StudyMode.SOCRATIC, vm.uiState.value.conversation?.studyMode)
+        assertTrue(vm.uiState.value.contextualPromptChips.any { it.contains("gợi mở", ignoreCase = true) || it.contains("từng bước", ignoreCase = true) })
+    }
+
+    @Test
+    fun `saving assistant message to study notes invokes NoteRepository and clears busy state`() = runTest {
+        val noteRepo = RecordingNoteRepository()
+        val msg = ChatMessage("msg-ai-1", "conv-1", MessageRole.ASSISTANT, "Giải thích TCP", 2, "mock-llm", emptyList(), "")
+        val repo = FakeChatRepository(conversation = readyConversation(docCount = 1), initialMessages = listOf(msg))
+        val vm = ChatRoomViewModel(
+            savedStateHandle = SavedStateHandle(mapOf("conversationId" to "conv-1")),
+            chatRepository = repo,
+            documentRepository = NoOpDocumentRepository(),
+            subjectRepository = NoOpSubjectRepository(),
+            flashcardRepository = NoOpFlashcardRepository(),
+            noteRepository = noteRepo
+        )
+        advanceUntilIdle()
+
+        vm.onSaveNoteFromMessage(msg)
+        advanceUntilIdle()
+
+        assertEquals(listOf("msg-ai-1"), noteRepo.savedMessageIds)
+        assertNull(vm.uiState.value.savingNoteMessageId)
+    }
+
     private fun createViewModel(repo: FakeChatRepository): ChatRoomViewModel = ChatRoomViewModel(
         savedStateHandle = SavedStateHandle(mapOf("conversationId" to "conv-1")),
         chatRepository = repo,
         documentRepository = NoOpDocumentRepository(),
-        subjectRepository = NoOpSubjectRepository()
+        subjectRepository = NoOpSubjectRepository(),
+        flashcardRepository = NoOpFlashcardRepository(),
+        noteRepository = NoOpNoteRepository()
     )
 
     private fun readyConversation(docCount: Int): Conversation = Conversation(
@@ -194,9 +244,10 @@ private class FakeChatRepository(
     private var synced = false
 
     override fun observeConversationsPaged(keyword: String?, documentId: String?, sort: ConversationSortOption): Flow<PagingData<Conversation>> = emptyFlow()
-    override suspend fun createConversation(documentIds: List<String>, title: String?): AppResult<Conversation> = AppResult.Success(conversation)
+    override suspend fun createConversation(documentIds: List<String>, title: String?, studyMode: StudyMode): AppResult<Conversation> = AppResult.Success(conversation.copy(studyMode = studyMode))
     override suspend fun getConversationDetail(conversationId: String): AppResult<Conversation> = AppResult.Success(conversation)
     override suspend fun renameConversation(conversationId: String, newTitle: String): AppResult<Conversation> = AppResult.Success(conversation.copy(title = newTitle))
+    override suspend fun updateStudyMode(conversationId: String, studyMode: StudyMode): AppResult<Conversation> = AppResult.Success(conversation.copy(studyMode = studyMode))
     override suspend fun deleteConversation(conversationId: String): AppResult<Unit> = AppResult.Success(Unit)
     override suspend fun getConversationDocuments(conversationId: String): AppResult<List<ConversationDocument>> = AppResult.Success(conversation.documents)
     override suspend fun updateConversationDocuments(conversationId: String, documentIds: List<String>): AppResult<List<ConversationDocument>> = AppResult.Success(conversation.documents)
@@ -221,6 +272,7 @@ private class NoOpDocumentRepository : DocumentRepository {
     override suspend fun getDocumentDetail(id: String): AppResult<DocumentItem> = AppResult.Error(AppError.Unknown())
     override suspend fun renameDocument(id: String, newTitle: String): AppResult<DocumentItem> = AppResult.Error(AppError.Unknown())
     override suspend fun assignDocumentSubject(id: String, subjectId: String?): AppResult<DocumentItem> = AppResult.Error(AppError.Unknown())
+    override suspend fun updateReadingProgress(id: String, lastReadPage: Int): AppResult<DocumentItem> = AppResult.Error(AppError.Unknown())
     override suspend fun getDocumentStatus(id: String): AppResult<DocumentStatusSnapshot> = AppResult.Error(AppError.Unknown())
     override suspend fun triggerProcess(id: String): AppResult<DocumentProcessingTicket> = AppResult.Error(AppError.Unknown())
     override suspend fun retryProcessing(id: String): AppResult<DocumentProcessingTicket> = AppResult.Error(AppError.Unknown())
@@ -233,7 +285,53 @@ private class NoOpSubjectRepository : SubjectRepository {
     override fun observeSubjectsPaged(keyword: String?, sort: SubjectSortOption): Flow<PagingData<Subject>> = emptyFlow()
     override suspend fun getAllSubjects(keyword: String?): AppResult<List<Subject>> = AppResult.Success(emptyList())
     override suspend fun getSubjectDetail(id: String): AppResult<Subject> = AppResult.Error(AppError.Unknown())
-    override suspend fun createSubject(name: String, description: String?): AppResult<Subject> = AppResult.Error(AppError.Unknown())
-    override suspend fun updateSubject(id: String, name: String?, description: String?): AppResult<Subject> = AppResult.Error(AppError.Unknown())
+    override suspend fun createSubject(name: String, description: String?, examDate: String?, targetWeeklyMinutes: Int?): AppResult<Subject> = AppResult.Error(AppError.Unknown())
+    override suspend fun updateSubject(id: String, name: String?, description: String?, examDate: String?, clearExamDate: Boolean, targetWeeklyMinutes: Int?): AppResult<Subject> = AppResult.Error(AppError.Unknown())
     override suspend fun deleteSubject(id: String): AppResult<Unit> = AppResult.Success(Unit)
+}
+
+private class NoOpFlashcardRepository : FlashcardRepository {
+    override suspend fun listDecks(documentId: String?, subjectId: String?, page: Int, size: Int): AppResult<List<FlashcardDeckSummary>> = AppResult.Success(emptyList())
+    override suspend fun getDeckDetail(deckId: String): AppResult<FlashcardDeckDetail> = AppResult.Error(AppError.Unknown())
+    override suspend fun createDeck(title: String, description: String?, documentId: String?, subjectId: String?): AppResult<FlashcardDeckDetail> = AppResult.Error(AppError.Unknown())
+    override suspend fun generateDeck(documentId: String?, subjectId: String?, title: String?, cardCount: Int, pageFrom: Int?, pageTo: Int?): AppResult<FlashcardDeckDetail> = AppResult.Error(AppError.Unknown())
+    override suspend fun createFromMessage(messageId: String, deckId: String?, maxCards: Int): AppResult<CreatedMessageFlashcards> = AppResult.Error(AppError.Unknown())
+    override suspend fun deleteDeck(deckId: String): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun addCard(deckId: String, frontText: String, backText: String, hint: String?, sourceDocumentId: String?, sourcePageNumber: Int?): AppResult<FlashcardItem> = AppResult.Error(AppError.Unknown())
+    override suspend fun updateCard(cardId: String, frontText: String, backText: String, hint: String?): AppResult<FlashcardItem> = AppResult.Error(AppError.Unknown())
+    override suspend fun deleteCard(cardId: String): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun getDueCards(deckId: String?, subjectId: String?, documentId: String?, limit: Int): AppResult<DueFlashcardsQueue> = AppResult.Success(DueFlashcardsQueue(0, emptyList()))
+    override suspend fun reviewCard(cardId: String, rating: FlashcardReviewRating): AppResult<FlashcardItem> = AppResult.Error(AppError.Unknown())
+}
+
+private class RecordingNoteRepository : NoteRepository {
+    val savedMessageIds = mutableListOf<String>()
+    override suspend fun listBookmarks(documentId: String): AppResult<List<DocumentBookmark>> = AppResult.Success(emptyList())
+    override suspend fun upsertBookmark(documentId: String, pageNumber: Int, label: String?): AppResult<DocumentBookmark> = AppResult.Error(AppError.Unknown())
+    override suspend fun deleteBookmark(documentId: String, bookmarkId: String): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun deleteBookmarkByPage(documentId: String, pageNumber: Int): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun listNotes(documentId: String?, subjectId: String?, colorTag: NoteColorTag?, query: String?, page: Int, size: Int): AppResult<List<StudyNote>> = AppResult.Success(emptyList())
+    override suspend fun getNoteDetail(noteId: String): AppResult<StudyNote> = AppResult.Error(AppError.Unknown())
+    override suspend fun createNote(title: String, content: String, documentId: String?, subjectId: String?, pageNumber: Int?, colorTag: NoteColorTag, isPinned: Boolean): AppResult<StudyNote> = AppResult.Error(AppError.Unknown())
+    override suspend fun createNoteFromMessage(messageId: String, title: String?, colorTag: NoteColorTag): AppResult<StudyNote> {
+        savedMessageIds.add(messageId)
+        return AppResult.Success(
+            StudyNote("note-1", null, null, null, null, null, messageId, title ?: "Từ Chat", "Nội dung", colorTag, false, "", "")
+        )
+    }
+    override suspend fun updateNote(noteId: String, title: String?, content: String?, colorTag: NoteColorTag?, isPinned: Boolean?, pageNumber: Int?, subjectId: String?): AppResult<StudyNote> = AppResult.Error(AppError.Unknown())
+    override suspend fun deleteNote(noteId: String): AppResult<Unit> = AppResult.Success(Unit)
+}
+
+private class NoOpNoteRepository : NoteRepository {
+    override suspend fun listBookmarks(documentId: String): AppResult<List<DocumentBookmark>> = AppResult.Success(emptyList())
+    override suspend fun upsertBookmark(documentId: String, pageNumber: Int, label: String?): AppResult<DocumentBookmark> = AppResult.Error(AppError.Unknown())
+    override suspend fun deleteBookmark(documentId: String, bookmarkId: String): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun deleteBookmarkByPage(documentId: String, pageNumber: Int): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun listNotes(documentId: String?, subjectId: String?, colorTag: NoteColorTag?, query: String?, page: Int, size: Int): AppResult<List<StudyNote>> = AppResult.Success(emptyList())
+    override suspend fun getNoteDetail(noteId: String): AppResult<StudyNote> = AppResult.Error(AppError.Unknown())
+    override suspend fun createNote(title: String, content: String, documentId: String?, subjectId: String?, pageNumber: Int?, colorTag: NoteColorTag, isPinned: Boolean): AppResult<StudyNote> = AppResult.Error(AppError.Unknown())
+    override suspend fun createNoteFromMessage(messageId: String, title: String?, colorTag: NoteColorTag): AppResult<StudyNote> = AppResult.Error(AppError.Unknown())
+    override suspend fun updateNote(noteId: String, title: String?, content: String?, colorTag: NoteColorTag?, isPinned: Boolean?, pageNumber: Int?, subjectId: String?): AppResult<StudyNote> = AppResult.Error(AppError.Unknown())
+    override suspend fun deleteNote(noteId: String): AppResult<Unit> = AppResult.Success(Unit)
 }

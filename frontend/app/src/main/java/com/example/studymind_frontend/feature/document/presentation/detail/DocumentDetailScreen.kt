@@ -13,6 +13,9 @@ import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Quiz
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,11 +46,19 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.studymind_frontend.feature.chat.presentation.components.CreateConversationSheetHost
 import com.example.studymind_frontend.feature.chat.presentation.components.CreateConversationViewModel
+import com.example.studymind_frontend.feature.document.domain.model.DocumentSourceFormat
 import com.example.studymind_frontend.feature.document.domain.model.DocumentStatus
 import com.example.studymind_frontend.feature.document.domain.validation.DocumentValidation
 import com.example.studymind_frontend.feature.document.presentation.components.AssignSubjectBottomSheet
 import com.example.studymind_frontend.feature.document.presentation.components.DeleteDocumentDialog
+import com.example.studymind_frontend.feature.document.presentation.components.DocumentPracticePickerBottomSheet
 import com.example.studymind_frontend.feature.document.presentation.components.RenameDocumentDialog
+import com.example.studymind_frontend.feature.flashcard.presentation.GenerateFlashcardsBottomSheet
+import com.example.studymind_frontend.feature.note.presentation.BookmarkLabelDialog
+import com.example.studymind_frontend.feature.note.presentation.NoteEditorBottomSheet
+import com.example.studymind_frontend.feature.practice.presentation.DocumentStudyActionEvent
+import com.example.studymind_frontend.feature.practice.presentation.DocumentStudyActionsViewModel
+import com.example.studymind_frontend.feature.quiz.presentation.GenerateQuizBottomSheet
 import com.example.studymind_frontend.ui.components.InlineNoticeBanner
 import com.example.studymind_frontend.ui.components.LoadingStateView
 import com.example.studymind_frontend.ui.components.NoticeTone
@@ -65,13 +76,18 @@ fun DocumentDetailScreen(
     onNavigateBack: () -> Unit,
     onLibraryChanged: () -> Unit,
     onOpenChatRoom: (conversationId: String) -> Unit,
+    onOpenQuizPlayer: (quizId: String) -> Unit = {},
+    onOpenFlashcardDeck: (deckId: String) -> Unit = {},
     onShowSnackbar: (String) -> Unit,
     viewModel: DocumentDetailViewModel = hiltViewModel(),
-    createConversationViewModel: CreateConversationViewModel = hiltViewModel()
+    createConversationViewModel: CreateConversationViewModel = hiltViewModel(),
+    studyActionsViewModel: DocumentStudyActionsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val studyActionsState by studyActionsViewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showPracticePickerSheet by remember { mutableStateOf(false) }
     var chatsRefreshCounter by remember { mutableIntStateOf(0) }
 
     // Lifecycle-safe status polling
@@ -103,6 +119,16 @@ fun DocumentDetailScreen(
         }
     }
 
+    LaunchedEffect(studyActionsViewModel) {
+        studyActionsViewModel.events.collect { event ->
+            when (event) {
+                is DocumentStudyActionEvent.QuizCreated -> onOpenQuizPlayer(event.quizId)
+                is DocumentStudyActionEvent.DeckCreated -> onOpenFlashcardDeck(event.deckId)
+                is DocumentStudyActionEvent.ShowMessage -> onShowSnackbar(event.message)
+            }
+        }
+    }
+
     val document = uiState.document
     val statusLabel = when (document?.status) {
         DocumentStatus.READY -> "Sẵn sàng"
@@ -126,6 +152,15 @@ fun DocumentDetailScreen(
                 showDivider = false,
                 actions = {
                     if (document != null) {
+                        if (document.status == DocumentStatus.READY) {
+                            IconButton(onClick = { showPracticePickerSheet = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.School,
+                                    contentDescription = "Ôn tập tài liệu"
+                                )
+                            }
+                        }
+
                         IconButton(
                             onClick = viewModel::onDownloadPdf,
                             enabled = !uiState.isDownloadingPdf
@@ -154,6 +189,25 @@ fun DocumentDetailScreen(
                                 expanded = showOverflowMenu,
                                 onDismissRequest = { showOverflowMenu = false }
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text("Tạo bài Quiz AI") },
+                                    leadingIcon = { Icon(Icons.Rounded.Quiz, contentDescription = null) },
+                                    enabled = document.status == DocumentStatus.READY,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        studyActionsViewModel.openQuizSheet()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Tạo bộ Flashcards AI") },
+                                    leadingIcon = { Icon(Icons.Rounded.Style, contentDescription = null) },
+                                    enabled = document.status == DocumentStatus.READY,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        studyActionsViewModel.openFlashcardsSheet()
+                                    }
+                                )
+                                HorizontalDivider()
                                 DropdownMenuItem(
                                     text = { Text("Đổi tên") },
                                     leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = null) },
@@ -252,10 +306,16 @@ fun DocumentDetailScreen(
                         )
                     }
 
-                    // 3 Fixed Tabs: Đọc PDF | Tóm tắt AI | Hội thoại
+                    // 4 Fixed Tabs: Đọc PDF/Slide/Tài liệu | Tóm tắt | Ghi chú | Hội thoại
+                    val readerTabLabel = when (document.sourceFormat) {
+                        DocumentSourceFormat.PDF -> "Đọc PDF"
+                        DocumentSourceFormat.PPTX -> "Slide"
+                        DocumentSourceFormat.DOCX -> "Tài liệu"
+                    }
                     val tabs = listOf(
-                        DocumentDetailTab.PDF to "Đọc PDF",
-                        DocumentDetailTab.SUMMARY to "Tóm tắt AI",
+                        DocumentDetailTab.PDF to readerTabLabel,
+                        DocumentDetailTab.SUMMARY to "Tóm tắt",
+                        DocumentDetailTab.NOTES to "Ghi chú",
                         DocumentDetailTab.CHATS to "Hội thoại"
                     )
                     val selectedIndex = tabs.indexOfFirst { it.first == uiState.selectedTab }.coerceAtLeast(0)
@@ -272,7 +332,8 @@ fun DocumentDetailScreen(
                                 text = {
                                     Text(
                                         text = label,
-                                        style = MaterialTheme.typography.titleSmall
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1
                                     )
                                 }
                             )
@@ -283,11 +344,32 @@ fun DocumentDetailScreen(
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         when (uiState.selectedTab) {
                             DocumentDetailTab.PDF -> {
-                                PdfViewerTab(
-                                    pdfState = uiState.pdfState,
-                                    initialPage = uiState.initialPage,
-                                    onRetryLoad = { viewModel.loadPdfPreview(forceRefresh = true) }
-                                )
+                                if (document.sourceFormat == DocumentSourceFormat.PDF) {
+                                    PdfViewerTab(
+                                        pdfState = uiState.pdfState,
+                                        initialPage = uiState.initialPage,
+                                        jumpTrigger = uiState.pdfJumpTrigger,
+                                        bookmarkedPages = uiState.notesTab.bookmarks.map { it.pageNumber }.toSet(),
+                                        onPageSettled = viewModel::onPdfPageSettled,
+                                        onToggleBookmark = viewModel::onToggleBookmarkOnPage,
+                                        onQuickNoteForPage = { page -> viewModel.onOpenCreateNoteSheet(prefillPageNumber = page) },
+                                        onRetryLoad = { viewModel.loadPdfPreview(forceRefresh = true) }
+                                    )
+                                } else {
+                                    StructuredDocumentViewerTab(
+                                        sourceFormat = document.sourceFormat,
+                                        documentStatus = document.status,
+                                        state = uiState.structuredPagesState,
+                                        initialPage = uiState.initialPage,
+                                        jumpTrigger = uiState.pdfJumpTrigger,
+                                        bookmarkedPages = uiState.notesTab.bookmarks.map { it.pageNumber }.toSet(),
+                                        onPageSettled = viewModel::onPdfPageSettled,
+                                        onToggleBookmark = viewModel::onToggleBookmarkOnPage,
+                                        onQuickNoteForPage = { page -> viewModel.onOpenCreateNoteSheet(prefillPageNumber = page) },
+                                        onRetryLoad = viewModel::loadStructuredPages,
+                                        onCopiedFeedback = onShowSnackbar
+                                    )
+                                }
                             }
 
                             DocumentDetailTab.SUMMARY -> {
@@ -298,7 +380,23 @@ fun DocumentDetailScreen(
                                     onGenerateSummary = viewModel::onGenerateSummary,
                                     onRetryLoad = viewModel::retryLoadCurrentSummary,
                                     onRequestDeleteSummary = viewModel::onRequestDeleteSummary,
-                                    onCopiedFeedback = onShowSnackbar
+                                    onCopiedFeedback = onShowSnackbar,
+                                    onSaveSummaryAsNote = viewModel::onSaveSummaryAsNote,
+                                    isSavingNote = uiState.isSavingNote
+                                )
+                            }
+
+                            DocumentDetailTab.NOTES -> {
+                                DocumentNotesTab(
+                                    state = uiState.notesTab,
+                                    onRetry = viewModel::loadBookmarksAndNotes,
+                                    onJumpToPage = viewModel::onJumpToPdfPage,
+                                    onEditBookmark = viewModel::onOpenEditBookmarkDialog,
+                                    onDeleteBookmark = viewModel::onDeleteBookmark,
+                                    onAddNoteClick = { viewModel.onOpenCreateNoteSheet(prefillPageNumber = null) },
+                                    onEditNote = viewModel::onOpenEditNoteSheet,
+                                    onTogglePinNote = viewModel::onTogglePinNote,
+                                    onDeleteNote = viewModel::onDeleteNote
                                 )
                             }
 
@@ -319,6 +417,37 @@ fun DocumentDetailScreen(
                 }
             }
         }
+    }
+
+    // Study Note Editor Sheet (Quick Note from PDF or Add/Edit in Notes Tab)
+    if (uiState.showNoteEditorSheet) {
+        val editing = uiState.editingNote
+        NoteEditorBottomSheet(
+            sheetTitle = if (editing == null) "Ghi chú tài liệu" else "Chỉnh sửa ghi chú",
+            initialTitle = editing?.title.orEmpty(),
+            initialContent = editing?.content.orEmpty(),
+            initialPageNumber = editing?.pageNumber ?: uiState.noteEditorInitialPage,
+            initialColorTag = editing?.colorTag ?: com.example.studymind_frontend.feature.note.domain.model.NoteColorTag.DEFAULT,
+            initialPinned = editing?.isPinned ?: false,
+            showPageNumberField = true,
+            isSaving = uiState.isSavingNote,
+            errorMessage = uiState.noteEditorError,
+            onDismiss = viewModel::onDismissNoteEditor,
+            onSave = viewModel::onSaveNote
+        )
+    }
+
+    // Bookmark Label Dialog (Create / Update / Remove directly on PDF page or Notes tab)
+    uiState.bookmarkDialogPage?.let { page ->
+        BookmarkLabelDialog(
+            pageNumber = page,
+            initialLabel = uiState.bookmarkDialogInitialLabel,
+            isExisting = uiState.bookmarkDialogIsExisting,
+            isSaving = uiState.isSavingBookmark,
+            onDismiss = viewModel::onDismissBookmarkDialog,
+            onConfirm = viewModel::onConfirmBookmarkLabel,
+            onRemove = viewModel::onRemoveBookmarkFromDialog
+        )
     }
 
     // DG05: Delete Summary Dialog
@@ -370,6 +499,61 @@ fun DocumentDetailScreen(
             onOpenChatRoom(conversationId)
         }
     )
+
+    // Practice Picker Sheet (Quiz AI / Flashcards AI)
+    if (showPracticePickerSheet && document != null) {
+        DocumentPracticePickerBottomSheet(
+            documentTitle = document.title,
+            onCreateQuizClick = {
+                showPracticePickerSheet = false
+                studyActionsViewModel.openQuizSheet()
+            },
+            onCreateFlashcardsClick = {
+                showPracticePickerSheet = false
+                studyActionsViewModel.openFlashcardsSheet()
+            },
+            onDismiss = { showPracticePickerSheet = false }
+        )
+    }
+
+    // AI Quiz Generator Sheet
+    if (studyActionsState.showGenerateQuizSheet && document != null) {
+        GenerateQuizBottomSheet(
+            documentTitle = document.title,
+            totalPages = document.totalPages,
+            isGenerating = studyActionsState.isGeneratingQuiz,
+            errorMessage = studyActionsState.quizError,
+            onConfirm = { count, diff, from, to ->
+                studyActionsViewModel.generateQuiz(
+                    documentId = document.id,
+                    questionCount = count,
+                    difficulty = diff,
+                    pageFrom = from,
+                    pageTo = to
+                )
+            },
+            onDismiss = studyActionsViewModel::dismissQuizSheet
+        )
+    }
+
+    // AI Flashcards Generator Sheet
+    if (studyActionsState.showGenerateFlashcardsSheet && document != null) {
+        GenerateFlashcardsBottomSheet(
+            documentTitle = document.title,
+            totalPages = document.totalPages,
+            isGenerating = studyActionsState.isGeneratingFlashcards,
+            errorMessage = studyActionsState.flashcardsError,
+            onConfirm = { count, from, to ->
+                studyActionsViewModel.generateFlashcards(
+                    documentId = document.id,
+                    cardCount = count,
+                    pageFrom = from,
+                    pageTo = to
+                )
+            },
+            onDismiss = studyActionsViewModel::dismissFlashcardsSheet
+        )
+    }
 }
 
 @Composable

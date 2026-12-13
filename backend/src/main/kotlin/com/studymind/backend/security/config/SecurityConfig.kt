@@ -7,6 +7,7 @@ import com.studymind.backend.security.handler.AuthenticationEntryPointImpl
 import com.studymind.backend.security.jwt.JwtAuthenticationConverter
 import com.studymind.backend.security.jwt.JwtService
 import com.studymind.backend.user.enums.UserRole
+import jakarta.servlet.DispatcherType
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
@@ -137,6 +138,7 @@ class SecurityConfig(
             }
             .authorizeHttpRequests { auth ->
                 auth
+                    .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                     .requestMatchers(
                         HttpMethod.POST,
                         "/api/v1/auth/register",

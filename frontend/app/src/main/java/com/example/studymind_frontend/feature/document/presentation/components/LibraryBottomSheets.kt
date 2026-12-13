@@ -31,7 +31,9 @@ import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -107,13 +109,13 @@ fun UploadPdfBottomSheet(
                 .padding(bottom = spacing.xl)
         ) {
             Text(
-                text = "Tải lên tài liệu PDF",
+                text = "Tải lên tài liệu học tập",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Hỗ trợ tệp PDF có lớp văn bản, dung lượng tối đa 20 MB.",
+                text = "Hỗ trợ tệp PDF (.pdf), PowerPoint (.pptx) và Word (.docx), tối đa 20 MB.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -186,12 +188,12 @@ fun UploadPdfBottomSheet(
                             )
                         } else {
                             Text(
-                                text = "Chọn tệp PDF từ thiết bị",
+                                text = "Chọn tài liệu từ thiết bị",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Mở trình chọn tệp hệ thống (SAF)",
+                                text = "Hỗ trợ .pdf, .pptx, .docx (tối đa 20 MB)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -217,7 +219,7 @@ fun UploadPdfBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !state.isUploading,
                 label = { Text("Tiêu đề tài liệu (tùy chọn)") },
-                placeholder = { Text("Tự động gợi ý từ tên tệp PDF") },
+                placeholder = { Text("Tự động gợi ý từ tên tệp đã chọn") },
                 singleLine = true,
                 isError = state.titleError != null,
                 supportingText = {
@@ -464,6 +466,8 @@ fun DocumentActionsBottomSheet(
     onRenameClick: () -> Unit,
     onAssignSubjectClick: () -> Unit,
     onAskAiClick: () -> Unit,
+    onCreateQuizClick: () -> Unit = {},
+    onCreateFlashcardsClick: () -> Unit = {},
     onProcessNowClick: () -> Unit,
     onRetryClick: () -> Unit,
     onDeleteClick: () -> Unit,
@@ -535,6 +539,28 @@ fun DocumentActionsBottomSheet(
                 enabled = document.status == DocumentStatus.READY,
                 onClick = onAskAiClick
             )
+            SheetActionItem(
+                icon = Icons.Rounded.Quiz,
+                label = "Tạo bài Quiz AI",
+                subtitle = if (document.status == DocumentStatus.READY) {
+                    "Sinh đề trắc nghiệm kèm trích dẫn trang nguồn"
+                } else {
+                    "Tài liệu cần đạt trạng thái Sẵn sàng"
+                },
+                enabled = document.status == DocumentStatus.READY,
+                onClick = onCreateQuizClick
+            )
+            SheetActionItem(
+                icon = Icons.Rounded.Style,
+                label = "Tạo bộ Flashcards AI",
+                subtitle = if (document.status == DocumentStatus.READY) {
+                    "Tạo thẻ ghi nhớ ôn tập lặp lại ngắt quãng SM-2"
+                } else {
+                    "Tài liệu cần đạt trạng thái Sẵn sàng"
+                },
+                enabled = document.status == DocumentStatus.READY,
+                onClick = onCreateFlashcardsClick
+            )
 
             if (document.status == DocumentStatus.UPLOADED) {
                 SheetActionItem(
@@ -567,6 +593,142 @@ fun DocumentActionsBottomSheet(
                 destructive = true,
                 onClick = onDeleteClick
             )
+        }
+    }
+}
+
+/**
+ * Compact Practice Picker Bottom Sheet opened from the "Ôn tập" button on DocumentCard or DocumentDetail.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DocumentPracticePickerBottomSheet(
+    documentTitle: String,
+    onCreateQuizClick: () -> Unit,
+    onCreateFlashcardsClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val spacing = StudyMindThemeDefaults.spacing
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.extraLarge
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = spacing.xl)
+                .padding(bottom = spacing.xl)
+        ) {
+            Text(
+                text = "Ôn tập tài liệu",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = documentTitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(spacing.lg))
+
+            Surface(
+                onClick = onCreateQuizClick,
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(spacing.lg),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Quiz,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(spacing.md))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Tạo bài Quiz AI",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Trắc nghiệm & Đúng/Sai kèm giải thích và trích dẫn trang nguồn",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(spacing.md))
+
+            Surface(
+                onClick = onCreateFlashcardsClick,
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(spacing.lg),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Style,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(spacing.md))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Tạo bộ Flashcards AI",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Thẻ ghi nhớ lật 3D tự lên lịch lặp lại ngắt quãng SM-2",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
     }
 }

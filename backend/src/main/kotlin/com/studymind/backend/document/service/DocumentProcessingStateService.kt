@@ -2,7 +2,10 @@ package com.studymind.backend.document.service
 
 import com.studymind.backend.common.exception.BusinessException
 import com.studymind.backend.common.exception.ErrorCode
+import com.studymind.backend.document.entity.DocumentExtractedPage
+import com.studymind.backend.document.enums.DocumentSourceFormat
 import com.studymind.backend.document.enums.DocumentStatus
+import com.studymind.backend.document.repository.DocumentExtractedPageRepository
 import com.studymind.backend.document.repository.DocumentRepository
 import com.studymind.backend.storage.service.FileStorageService
 import org.springframework.stereotype.Service
@@ -19,7 +22,8 @@ data class ClaimedProcessingJob(
     val previousVersion: Int,
     val previousStatus: DocumentStatus,
     val previousErrorMessage: String?,
-    val isRetry: Boolean
+    val isRetry: Boolean,
+    val sourceFormat: DocumentSourceFormat = DocumentSourceFormat.PDF
 )
 
 data class RecoverableDocumentSnapshot(
@@ -27,12 +31,14 @@ data class RecoverableDocumentSnapshot(
     val userId: UUID,
     val filePath: String,
     val processingVersion: Int,
-    val status: DocumentStatus
+    val status: DocumentStatus,
+    val sourceFormat: DocumentSourceFormat = DocumentSourceFormat.PDF
 )
 
 @Service
 class DocumentProcessingStateService(
     private val documentRepository: DocumentRepository,
+    private val documentExtractedPageRepository: DocumentExtractedPageRepository,
     private val fileStorageService: FileStorageService
 ) {
     @Transactional
@@ -72,7 +78,8 @@ class DocumentProcessingStateService(
             previousVersion = currentVersion,
             previousStatus = DocumentStatus.UPLOADED,
             previousErrorMessage = null,
-            isRetry = false
+            isRetry = false,
+            sourceFormat = document.sourceFormat
         )
     }
 
@@ -114,7 +121,8 @@ class DocumentProcessingStateService(
             previousVersion = previousVersion,
             previousStatus = DocumentStatus.FAILED,
             previousErrorMessage = previousError,
-            isRetry = true
+            isRetry = true,
+            sourceFormat = document.sourceFormat
         )
     }
 
@@ -140,8 +148,31 @@ class DocumentProcessingStateService(
             previousVersion = currentVersion,
             previousStatus = DocumentStatus.UPLOADED,
             previousErrorMessage = null,
-            isRetry = false
+            isRetry = false,
+            sourceFormat = document.sourceFormat
         )
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun saveExtractedPages(
+        documentId: UUID,
+        processingVersion: Int,
+        pages: List<ExtractedPage>
+    ) {
+        if (pages.isEmpty()) return
+        val documentRef = documentRepository.getReferenceById(documentId)
+        documentExtractedPageRepository.deleteAllByDocument_Id(documentId)
+        documentExtractedPageRepository.flush()
+        val entities = pages.map { page ->
+            DocumentExtractedPage(
+                document = documentRef,
+                processingVersion = processingVersion,
+                pageNumber = page.pageNumber,
+                pageTitle = page.pageTitle?.take(255),
+                content = page.text
+            )
+        }
+        documentExtractedPageRepository.saveAll(entities)
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -219,7 +250,8 @@ class DocumentProcessingStateService(
                 userId = ownerId,
                 filePath = doc.filePath,
                 processingVersion = doc.processingVersion,
-                status = doc.status
+                status = doc.status,
+                sourceFormat = doc.sourceFormat
             )
         }
 

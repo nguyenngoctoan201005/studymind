@@ -48,7 +48,8 @@ class RetrievalService(
         searchQuery: String,
         originalQuestion: String,
         userId: UUID,
-        scopes: List<DocumentSearchScope>
+        scopes: List<DocumentSearchScope>,
+        allowOverviewFallback: Boolean = false
     ): List<ExpandedRetrievedChunk> {
         if (scopes.isEmpty()) return emptyList()
 
@@ -133,7 +134,7 @@ class RetrievalService(
         }
 
         if (validCandidates.isEmpty()) {
-            if (isBroadOverviewQuery(originalQuestion)) {
+            if (allowOverviewFallback || isBroadOverviewQuery(originalQuestion)) {
                 return retrieveOverviewFallbackChunks(userId, scopes)
             }
             return emptyList()
@@ -463,7 +464,8 @@ class RetrievalService(
         private val OVERVIEW_QUERY_PATTERNS = listOf(
             Regex("\\b(tai lieu|file|giao trinh|bai giang|sach)\\s+(nay|tren)?\\s*(noi ve gi|viet ve gi|trinh bay gi|gom nhung gi|co gi)\\b"),
             Regex("\\b(tom tat|tong quan|muc luc|noi dung chinh|cac chuong|cac phan chinh|khai quat)\\b"),
-            Regex("\\b(what is this (document|file|pdf) about|overview|table of contents|main topics|summarize this)\\b")
+            Regex("\\b(van dap|on thi|hoi toi|bat dau|kiem tra kien thuc)\\b"),
+            Regex("\\b(what is this (document|file|pdf) about|overview|table of contents|main topics|summarize this|quiz me|ask me)\\b")
         )
 
         private val STOP_WORDS = setOf(

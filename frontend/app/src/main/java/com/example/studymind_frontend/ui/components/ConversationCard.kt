@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.example.studymind_frontend.core.storage.ThemeMode
 import com.example.studymind_frontend.feature.chat.domain.model.Conversation
 import com.example.studymind_frontend.feature.chat.domain.model.ConversationDocument
+import com.example.studymind_frontend.feature.chat.domain.model.StudyMode
 import com.example.studymind_frontend.feature.document.domain.model.DocumentStatus
 import com.example.studymind_frontend.ui.theme.StudyMindTheme
 import com.example.studymind_frontend.ui.theme.StudyMindThemeDefaults
@@ -153,29 +155,61 @@ fun ConversationCard(
                 )
             }
 
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = pillContainer,
-                modifier = Modifier.padding(end = spacing.md)
+            Row(
+                modifier = Modifier.padding(end = spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = pillContainer,
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
-                    Icon(
-                        imageVector = pillIcon,
-                        contentDescription = null,
-                        tint = pillContent,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = pillText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = pillContent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = pillIcon,
+                            contentDescription = null,
+                            tint = pillContent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = pillText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = pillContent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (conversation.studyMode != StudyMode.QA) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.School,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = conversation.studyMode.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
 

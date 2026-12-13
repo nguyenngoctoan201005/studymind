@@ -7,6 +7,7 @@ import com.studymind.backend.ai.llm.LlmService
 import com.studymind.backend.ai.model.RagCitation
 import com.studymind.backend.ai.model.RagResponse
 import com.studymind.backend.ai.model.RetrievedChunk
+import com.studymind.backend.chat.enums.StudyMode
 import com.studymind.backend.config.OpenRouterProperties
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -27,14 +28,16 @@ class RagService(
         question: String,
         userId: UUID,
         scopes: List<DocumentSearchScope>,
-        recentHistory: List<ConversationHistoryTurn>
+        recentHistory: List<ConversationHistoryTurn>,
+        studyMode: StudyMode = StudyMode.QA
     ): RagResponse {
-        val searchQuery = resolveSearchQuery(question, recentHistory)
+        val searchQuery = resolveSearchQuery(question, recentHistory, studyMode)
         val expandedChunks = retrievalService.retrieveExpandedChunks(
             searchQuery = searchQuery,
             originalQuestion = question,
             userId = userId,
-            scopes = scopes
+            scopes = scopes,
+            allowOverviewFallback = studyMode == StudyMode.EXAM_DRILL || studyMode == StudyMode.SOCRATIC
         )
 
         if (expandedChunks.isEmpty()) {
@@ -57,7 +60,8 @@ class RagService(
             question = question,
             documentTitlesById = titlesByDocId,
             expandedChunks = expandedChunks,
-            recentHistory = recentHistory
+            recentHistory = recentHistory,
+            studyMode = studyMode
         )
 
         val llmResult = llmService.generate(promptMessages)
@@ -77,11 +81,98 @@ class RagService(
         )
     }
 
+    fun streamAnswerQuestion(
+        question: String,
+        userId: UUID,
+        scopes: List<DocumentSearchScope>,
+        recentHistory: List<ConversationHistoryTurn>,
+        studyMode: StudyMode = StudyMode.QA,
+        onStatus: (stage: String, message: String) -> Unit = { _, _ -> },
+        onCandidateSources: (List<RagCitation>) -> Unit = {},
+        onDelta: (String) -> Unit = {}
+    ): RagResponse {
+        onStatus("RETRIEVING", "Đang tìm đoạn tài liệu liên quan...")
+        val searchQuery = resolveSearchQuery(question, recentHistory, studyMode)
+        val expandedChunks = retrievalService.retrieveExpandedChunks(
+            searchQuery = searchQuery,
+            originalQuestion = question,
+            userId = userId,
+            scopes = scopes,
+            allowOverviewFallback = studyMode == StudyMode.EXAM_DRILL || studyMode == StudyMode.SOCRATIC
+        )
+
+        if (expandedChunks.isEmpty()) {
+            log.info(
+                "No chunks passed similarity threshold (stream) for userId={} documentCount={}; returning safe fallback",
+                userId,
+                scopes.size
+            )
+            val fallbackModel = openRouterProperties.model.trim().ifEmpty { FALLBACK_MODEL_NAME }
+            val fallbackAnswer = ragProperties.noContextFallbackAnswer
+            onDelta(fallbackAnswer)
+            return RagResponse(
+                answer = fallbackAnswer,
+                modelName = fallbackModel,
+                citations = emptyList(),
+                usedNoContextFallback = true
+            )
+        }
+
+        val titlesByDocId = scopes.associate { it.documentId to it.documentTitle }
+        val primaryChunks = expandedChunks.map { it.primary }
+        val candidateCitations = buildVerifiedCitations(titlesByDocId, primaryChunks, searchQuery)
+        onCandidateSources(candidateCitations)
+
+        onStatus("GENERATING", "Đang tổng hợp câu trả lời...")
+        val promptMessages = promptBuilder.buildExpandedRagMessages(
+            question = question,
+            documentTitlesById = titlesByDocId,
+            expandedChunks = expandedChunks,
+            recentHistory = recentHistory,
+            studyMode = studyMode
+        )
+
+        val llmResult = llmService.streamGenerate(promptMessages) { delta ->
+            onDelta(delta)
+        }
+
+        val (alignedAnswer, verifiedCitations) = alignAnswerAndCitations(
+            rawAnswer = llmResult.content,
+            titlesByDocId = titlesByDocId,
+            chunks = primaryChunks,
+            queryForExcerpt = searchQuery
+        )
+
+        return RagResponse(
+            answer = alignedAnswer,
+            modelName = llmResult.modelName.take(MAX_MODEL_NAME_LENGTH),
+            citations = verifiedCitations,
+            usedNoContextFallback = false
+        )
+    }
+
     internal fun resolveSearchQuery(
         question: String,
-        recentHistory: List<ConversationHistoryTurn>
+        recentHistory: List<ConversationHistoryTurn>,
+        studyMode: StudyMode = StudyMode.QA
     ): String {
         val trimmedQuestion = question.trim()
+
+        // In EXAM_DRILL or SOCRATIC mode, when the student replies to the assistant's previous question,
+        // anchor Qdrant retrieval on the assistant's question + student's answer so the exact grading
+        // reference chunks are always retrieved (even if the student answered briefly, wrongly, or said "I don't know").
+        if (promptBuilder.isExamDrillGradingTurn(studyMode, trimmedQuestion, recentHistory) ||
+            promptBuilder.isSocraticFollowUpTurn(studyMode, trimmedQuestion, recentHistory)
+        ) {
+            val lastAssistant = recentHistory.lastOrNull { it.role == LlmMessageRole.ASSISTANT }
+            if (lastAssistant != null) {
+                val questionSnippet = promptBuilder.extractLastQuestionSnippet(lastAssistant.content)
+                if (questionSnippet.isNotBlank()) {
+                    return "$questionSnippet — $trimmedQuestion".take(MAX_REWRITTEN_QUERY_CHARS)
+                }
+            }
+        }
+
         if (!ragProperties.queryRewritingEnabled || recentHistory.isEmpty()) {
             return trimmedQuestion
         }

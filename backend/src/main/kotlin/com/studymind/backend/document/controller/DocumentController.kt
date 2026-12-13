@@ -3,10 +3,12 @@ package com.studymind.backend.document.controller
 import com.studymind.backend.common.response.ApiResponse
 import com.studymind.backend.common.response.PageResponse
 import com.studymind.backend.document.dto.AssignDocumentSubjectRequest
+import com.studymind.backend.document.dto.DocumentPagesResponse
 import com.studymind.backend.document.dto.DocumentProcessingResponse
 import com.studymind.backend.document.dto.DocumentResponse
 import com.studymind.backend.document.dto.DocumentStatusResponse
 import com.studymind.backend.document.dto.UpdateDocumentRequest
+import com.studymind.backend.document.dto.UpdateReadingProgressRequest
 import com.studymind.backend.document.service.DocumentFileDownload
 import com.studymind.backend.document.service.DocumentProcessingService
 import com.studymind.backend.document.service.DocumentService
@@ -111,6 +113,18 @@ class DocumentController(
         )
     }
 
+    @GetMapping("/{id}/pages")
+    @Operation(summary = "Get extracted structured pages/slides for an owned document (PPTX, DOCX, etc.)")
+    fun getDocumentPages(
+        @AuthenticationPrincipal principal: SecurityUser,
+        @PathVariable id: UUID
+    ): ResponseEntity<ApiResponse<DocumentPagesResponse>> {
+        val pages = documentService.getDocumentPages(principal.id, id)
+        return ResponseEntity.ok(
+            ApiResponse.success(data = pages, message = "Document pages retrieved successfully")
+        )
+    }
+
     @PatchMapping("/{id}")
     @Operation(summary = "Partially update allowed metadata fields of an owned document")
     fun updateDocument(
@@ -134,6 +148,19 @@ class DocumentController(
         val updated = documentService.assignDocumentSubject(principal.id, id, request)
         return ResponseEntity.ok(
             ApiResponse.success(data = updated, message = "Document subject updated successfully")
+        )
+    }
+
+    @PatchMapping("/{id}/reading-progress")
+    @Operation(summary = "Update the user's PDF reading progress (lastReadPage, maxReadPage, lastOpenedAt)")
+    fun updateReadingProgress(
+        @AuthenticationPrincipal principal: SecurityUser,
+        @PathVariable id: UUID,
+        @Valid @RequestBody request: UpdateReadingProgressRequest
+    ): ResponseEntity<ApiResponse<DocumentResponse>> {
+        val updated = documentService.updateReadingProgress(principal.id, id, request)
+        return ResponseEntity.ok(
+            ApiResponse.success(data = updated, message = "Reading progress updated successfully")
         )
     }
 
@@ -222,7 +249,8 @@ class DocumentController(
             .build()
 
         val commonHeaders = HttpHeaders().apply {
-            contentType = MediaType.APPLICATION_PDF
+            contentType = runCatching { MediaType.parseMediaType(fileDownload.contentType) }
+                .getOrDefault(MediaType.APPLICATION_PDF)
             setContentDisposition(contentDisposition)
             set("X-Content-Type-Options", "nosniff")
             cacheControl = CacheControl.noStore().cachePrivate().headerValue

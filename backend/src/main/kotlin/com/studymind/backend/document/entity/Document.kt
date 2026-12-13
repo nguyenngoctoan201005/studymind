@@ -1,6 +1,7 @@
 
 package com.studymind.backend.document.entity
 
+import com.studymind.backend.document.enums.DocumentSourceFormat
 import com.studymind.backend.document.enums.DocumentStatus
 import com.studymind.backend.subject.entity.Subject
 import com.studymind.backend.user.entity.User
@@ -59,6 +60,14 @@ import java.util.UUID
         CheckConstraint(
             name = "ck_documents_processing_version",
             constraint = "processing_version >= 1"
+        ),
+        CheckConstraint(
+            name = "ck_documents_last_read_page",
+            constraint = "last_read_page IS NULL OR last_read_page >= 1"
+        ),
+        CheckConstraint(
+            name = "ck_documents_max_read_page",
+            constraint = "max_read_page >= 0"
         ),
         CheckConstraint(
             name = "ck_documents_ready",
@@ -143,6 +152,15 @@ class Document(
 
     @Enumerated(EnumType.STRING)
     @Column(
+        name = "source_format",
+        nullable = false,
+        length = 16
+    )
+    @ColumnDefault("'PDF'")
+    var sourceFormat: DocumentSourceFormat = DocumentSourceFormat.PDF,
+
+    @Enumerated(EnumType.STRING)
+    @Column(
         name = "status",
         nullable = false,
         length = 20
@@ -172,6 +190,16 @@ class Document(
 
     @Column(name = "processed_at")
     var processedAt: Instant? = null,
+
+    @Column(name = "last_read_page")
+    var lastReadPage: Int? = null,
+
+    @Column(name = "max_read_page", nullable = false)
+    @ColumnDefault("0")
+    var maxReadPage: Int = 0,
+
+    @Column(name = "last_opened_at")
+    var lastOpenedAt: Instant? = null,
 
     @CreationTimestamp
     @Column(

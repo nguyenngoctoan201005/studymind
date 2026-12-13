@@ -11,6 +11,7 @@ import com.example.studymind_frontend.feature.document.data.remote.DocumentApi
 import com.example.studymind_frontend.feature.document.data.remote.DocumentResponseDto
 import com.example.studymind_frontend.feature.document.domain.model.DocumentItem
 import com.example.studymind_frontend.feature.document.domain.model.DocumentQuery
+import com.example.studymind_frontend.feature.document.domain.model.DocumentSourceFormat
 import com.example.studymind_frontend.feature.document.domain.model.DocumentStatus
 import com.example.studymind_frontend.feature.document.domain.model.SubjectFilter
 import kotlinx.serialization.json.Json
@@ -78,6 +79,11 @@ internal fun DocumentResponseDto.toDomain(): DocumentItem = DocumentItem(
     status = DocumentStatus.fromRaw(status),
     subjectId = subjectId,
     processedAt = processedAt,
+    lastReadPage = lastReadPage,
+    maxReadPage = maxReadPage,
+    readingProgressPercent = readingProgressPercent,
+    lastOpenedAt = lastOpenedAt,
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    sourceFormat = DocumentSourceFormat.fromRaw(sourceFormat)
 )

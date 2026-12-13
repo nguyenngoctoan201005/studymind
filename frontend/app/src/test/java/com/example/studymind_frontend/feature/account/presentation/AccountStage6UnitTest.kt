@@ -13,8 +13,10 @@ import com.example.studymind_frontend.core.security.SessionManager
 import com.example.studymind_frontend.core.security.SessionTerminationReason
 import com.example.studymind_frontend.core.security.TokenStorage
 import com.example.studymind_frontend.core.storage.DefaultPdfCacheManager
+import com.example.studymind_frontend.core.storage.ReminderPreferences
 import com.example.studymind_frontend.core.storage.ThemeMode
 import com.example.studymind_frontend.core.storage.ThemePreferences
+import com.example.studymind_frontend.feature.flashcard.reminder.FlashcardReminderScheduler
 import com.example.studymind_frontend.feature.auth.data.remote.AuthApi
 import com.example.studymind_frontend.feature.auth.data.remote.UserApi
 import com.example.studymind_frontend.feature.auth.data.repository.AuthRepositoryImpl
@@ -84,7 +86,9 @@ class AccountStage6UnitTest {
             profileResult = AppResult.Error(AppError.Network("Offline"))
         )
         val themePrefs = FakeThemePreferences(ThemeMode.SYSTEM)
-        val vm = AccountViewModel(repo, themePrefs)
+        val reminderPrefs = FakeReminderPreferences()
+        val scheduler = FakeReminderScheduler()
+        val vm = AccountViewModel(repo, themePrefs, reminderPrefs, scheduler)
         advanceUntilIdle()
 
         assertTrue(vm.uiState.value.profileState is AccountProfileState.Error)
@@ -94,6 +98,16 @@ class AccountStage6UnitTest {
         advanceUntilIdle()
         assertEquals(ThemeMode.DARK, vm.uiState.value.themeMode)
         assertEquals(ThemeMode.DARK, themePrefs.currentMode)
+
+        // Daily flashcard reminder toggle schedules & cancels WorkManager
+        vm.onToggleFlashcardReminder(true)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.flashcardReminderEnabled)
+        assertEquals(1, scheduler.scheduleCalls)
+        vm.onToggleFlashcardReminder(false)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.flashcardReminderEnabled)
+        assertEquals(1, scheduler.cancelCalls)
 
         // Logout dialog and confirmation still work
         vm.onRequestLogout()
@@ -111,7 +125,7 @@ class AccountStage6UnitTest {
             profileResult = AppResult.Success(sampleProfile),
             updateProfileResult = AppResult.Success(updated)
         )
-        val vm = AccountViewModel(repo, FakeThemePreferences())
+        val vm = AccountViewModel(repo, FakeThemePreferences(), FakeReminderPreferences(), FakeReminderScheduler())
         advanceUntilIdle()
 
         vm.onOpenEditProfile()
@@ -343,6 +357,23 @@ private class FakeThemePreferences(
     override suspend fun setThemeMode(mode: ThemeMode) {
         state.value = mode
     }
+}
+
+private class FakeReminderPreferences(
+    initial: Boolean = false
+) : ReminderPreferences {
+    private val state = MutableStateFlow(initial)
+    override val flashcardReminderEnabled: Flow<Boolean> = state
+    override suspend fun setFlashcardReminderEnabled(enabled: Boolean) {
+        state.value = enabled
+    }
+}
+
+private class FakeReminderScheduler : FlashcardReminderScheduler {
+    var scheduleCalls = 0
+    var cancelCalls = 0
+    override fun scheduleDailyReminder() { scheduleCalls++ }
+    override fun cancelDailyReminder() { cancelCalls++ }
 }
 
 private class FakeStage6AuthRepository(

@@ -151,6 +151,34 @@ object UiErrorMapper {
             ApiErrorCode.VECTOR_DB_ERROR ->
                 "Hệ thống tìm kiếm ngữ nghĩa tạm thời gián đoạn. Thao tác chưa được hoàn tất, vui lòng thử lại."
 
+            // Active Learning: Quiz
+            ApiErrorCode.QUIZ_NOT_FOUND ->
+                "Không tìm thấy bộ câu hỏi hoặc bộ đề đã bị xóa."
+            ApiErrorCode.QUIZ_ATTEMPT_NOT_FOUND ->
+                "Không tìm thấy lượt làm bài."
+            ApiErrorCode.QUIZ_ATTEMPT_ALREADY_COMPLETED ->
+                "Lượt làm bài này đã được nộp trước đó."
+            ApiErrorCode.QUIZ_SOURCE_EMPTY ->
+                "Không có đủ nội dung trong tài liệu hoặc khoảng trang đã chọn để tạo Quiz."
+            ApiErrorCode.QUIZ_GENERATION_FAILED ->
+                "AI chưa tạo được bộ câu hỏi hợp lệ. Vui lòng thử lại."
+
+            // Active Learning: Flashcards
+            ApiErrorCode.FLASHCARD_DECK_NOT_FOUND ->
+                "Không tìm thấy bộ thẻ hoặc bộ thẻ đã bị xóa."
+            ApiErrorCode.FLASHCARD_NOT_FOUND ->
+                "Không tìm thấy thẻ ghi nhớ."
+            ApiErrorCode.FLASHCARD_SOURCE_EMPTY ->
+                "Không có đủ nội dung để tạo thẻ ghi nhớ."
+            ApiErrorCode.FLASHCARD_GENERATION_FAILED ->
+                "AI chưa tạo được bộ thẻ ghi nhớ hợp lệ. Vui lòng thử lại."
+
+            // Deep Reading: Bookmarks & Study Notes
+            ApiErrorCode.BOOKMARK_NOT_FOUND ->
+                "Không tìm thấy trang đánh dấu."
+            ApiErrorCode.NOTE_NOT_FOUND ->
+                "Không tìm thấy ghi chú hoặc ghi chú đã bị xóa."
+
             ApiErrorCode.UNKNOWN ->
                 error.rawMessage?.takeIf { it.isNotBlank() }
                     ?: "Yêu cầu thất bại (HTTP ${error.httpStatus}). Vui lòng thử lại."

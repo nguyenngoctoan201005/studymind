@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -68,10 +70,12 @@ import com.example.studymind_frontend.feature.chat.presentation.components.Citat
 import com.example.studymind_frontend.feature.chat.presentation.components.DeleteConversationDialog
 import com.example.studymind_frontend.feature.chat.presentation.components.MultiDocumentPickerBottomSheet
 import com.example.studymind_frontend.feature.chat.presentation.components.RenameConversationDialog
+import com.example.studymind_frontend.feature.chat.presentation.components.StudyModePickerBottomSheet
 import com.example.studymind_frontend.ui.components.AsyncThinkingBubble
 import com.example.studymind_frontend.ui.components.ChatMessageBubble
 import com.example.studymind_frontend.ui.components.InlineNoticeBanner
 import com.example.studymind_frontend.ui.components.LoadingStateView
+import com.example.studymind_frontend.ui.components.MarkdownReader
 import com.example.studymind_frontend.ui.components.NoticeTone
 import com.example.studymind_frontend.ui.components.StateFeedbackView
 import com.example.studymind_frontend.ui.components.StudyMindTopBar
@@ -166,6 +170,15 @@ fun ChatRoomScreen(
                                         viewModel.onOpenManageScopeSheet()
                                     }
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("Đổi chế độ học (${conversation.studyMode.label})") },
+                                    leadingIcon = { Icon(Icons.Rounded.School, contentDescription = null) },
+                                    enabled = !uiState.isGenerating,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        viewModel.onOpenStudyModeSheet()
+                                    }
+                                )
                                 HorizontalDivider()
                                 DropdownMenuItem(
                                     text = {
@@ -226,11 +239,12 @@ fun ChatRoomScreen(
                 }
 
                 conversation != null -> {
-                    // Sticky Context Bar (Document scope indicator + BS06 trigger)
+                    // Sticky Context Bar (Document scope + StudyMode switcher)
                     ChatContextBar(
                         conversation = conversation,
                         enabled = !uiState.isGenerating,
-                        onClick = viewModel::onOpenManageScopeSheet
+                        onDocumentsClick = viewModel::onOpenManageScopeSheet,
+                        onStudyModeClick = viewModel::onOpenStudyModeSheet
                     )
 
                     if (!uiState.inlineBannerError.isNullOrBlank()) {
@@ -270,10 +284,21 @@ fun ChatRoomScreen(
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(spacing.md)
                             ) {
-                                // Index 0 (bottom) when waiting for AI
+                                // Index 0 (bottom) when waiting or streaming AI response
                                 if (uiState.isSending) {
                                     item(key = "thinking_bubble") {
-                                        AsyncThinkingBubble()
+                                        if (uiState.streamingText.isNotEmpty() || uiState.streamingSources.isNotEmpty()) {
+                                            StreamingAssistantBubble(
+                                                text = uiState.streamingText,
+                                                statusMessage = uiState.streamingStatusMessage,
+                                                sources = uiState.streamingSources
+                                            )
+                                        } else {
+                                            AsyncThinkingBubble(
+                                                statusText = uiState.streamingStatusMessage
+                                                    ?: "Đang tìm kiếm trong tài liệu và tổng hợp câu trả lời..."
+                                            )
+                                        }
                                     }
                                 }
 
@@ -287,7 +312,19 @@ fun ChatRoomScreen(
                                         isRegeneratingThisMessage = msg.id == uiState.regeneratingMessageId,
                                         onSourceClick = { source -> viewModel.onSourceClick(msg.id, source) },
                                         onRegenerateClick = { viewModel.onRegenerateMessage(msg) },
-                                        onCopiedFeedback = onShowSnackbar
+                                        onCopiedFeedback = onShowSnackbar,
+                                        onCreateFlashcardClick = if (!msg.isOptimistic) {
+                                            { viewModel.onCreateFlashcardFromMessage(msg) }
+                                        } else {
+                                            null
+                                        },
+                                        isCreatingFlashcard = uiState.creatingFlashcardMessageId == msg.id,
+                                        onSaveNoteClick = if (!msg.isOptimistic) {
+                                            { viewModel.onSaveNoteFromMessage(msg) }
+                                        } else {
+                                            null
+                                        },
+                                        isSavingNote = uiState.savingNoteMessageId == msg.id
                                     )
                                 }
 
@@ -315,8 +352,10 @@ fun ChatRoomScreen(
                         hasReadyDocument = uiState.hasReadyDocument,
                         text = uiState.composerText,
                         isGenerating = uiState.isGenerating,
+                        isSending = uiState.isSending,
                         onTextChange = viewModel::onComposerTextChange,
                         onSendClick = viewModel::onSendMessage,
+                        onCancelStreaming = viewModel::onCancelStreaming,
                         onSelectDocumentsClick = viewModel::onOpenManageScopeSheet
                     )
                 }
@@ -345,6 +384,16 @@ fun ChatRoomScreen(
             onRetryLoad = viewModel::loadScopePickerData,
             onConfirm = viewModel::onConfirmSaveScope,
             onDismiss = viewModel::onDismissManageScopeSheet
+        )
+    }
+
+    // StudyMode Switcher Sheet
+    if (uiState.showStudyModeSheet && conversation != null) {
+        StudyModePickerBottomSheet(
+            currentMode = conversation.studyMode,
+            isUpdating = uiState.isUpdatingStudyMode,
+            onSelectMode = viewModel::onSelectStudyMode,
+            onDismiss = viewModel::onDismissStudyModeSheet
         )
     }
 
@@ -385,21 +434,20 @@ fun ChatRoomScreen(
 private fun ChatContextBar(
     conversation: Conversation,
     enabled: Boolean,
-    onClick: () -> Unit
+    onDocumentsClick: () -> Unit,
+    onStudyModeClick: () -> Unit
 ) {
     val spacing = StudyMindThemeDefaults.spacing
     val semantic = StudyMindThemeDefaults.semanticColors
     val readyDocs = conversation.readyDocuments
 
     val label = when {
-        readyDocs.isEmpty() -> "Chưa có tài liệu sẵn sàng • Chọn tài liệu"
-        readyDocs.size == 1 -> "${readyDocs.first().title} • Quản lý"
-        else -> "${readyDocs.size} tài liệu sẵn sàng • Quản lý"
+        readyDocs.isEmpty() -> "Chọn tài liệu"
+        readyDocs.size == 1 -> readyDocs.first().title
+        else -> "${readyDocs.size} tài liệu"
     }
 
     Surface(
-        onClick = onClick,
-        enabled = enabled,
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .fillMaxWidth()
@@ -409,40 +457,80 @@ private fun ChatContextBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = spacing.screenPadding, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = spacing.screenPadding, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = if (readyDocs.size > 1) Icons.AutoMirrored.Rounded.LibraryBooks else Icons.Rounded.Description,
-                    contentDescription = null,
-                    tint = if (readyDocs.isEmpty()) semantic.processing else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Surface(
+                    onClick = onDocumentsClick,
+                    enabled = enabled,
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                     modifier = Modifier.weight(1f)
-                )
-                if (conversation.hasUnavailableDocuments) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(semantic.processing)
-                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (readyDocs.size > 1) Icons.AutoMirrored.Rounded.LibraryBooks else Icons.Rounded.Description,
+                            contentDescription = null,
+                            tint = if (readyDocs.isEmpty()) semantic.processing else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (conversation.hasUnavailableDocuments) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(semantic.processing)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Quản lý tài liệu",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.width(6.dp))
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = "Quản lý tài liệu",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
+
+                Surface(
+                    onClick = onStudyModeClick,
+                    enabled = enabled,
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.School,
+                            contentDescription = "Chế độ học",
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = conversation.studyMode.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
@@ -515,13 +603,77 @@ private fun EmptyChatPromptSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StreamingAssistantBubble(
+    text: String,
+    statusMessage: String?,
+    sources: List<com.example.studymind_frontend.feature.chat.domain.model.MessageSource>
+) {
+    val spacing = StudyMindThemeDefaults.spacing
+
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(spacing.md)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = statusMessage ?: "StudyMind AI đang trả lời...",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            if (text.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(spacing.sm))
+                MarkdownReader(markdown = "$text ▍")
+            }
+
+            if (sources.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(spacing.sm))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    sources.take(5).forEach { src ->
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                        ) {
+                            Text(
+                                text = "[${src.sourceOrder}] Tr.${src.pageNumber}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ChatComposerArea(
     hasReadyDocument: Boolean,
     text: String,
     isGenerating: Boolean,
+    isSending: Boolean,
     onTextChange: (String) -> Unit,
     onSendClick: () -> Unit,
+    onCancelStreaming: () -> Unit,
     onSelectDocumentsClick: () -> Unit
 ) {
     val spacing = StudyMindThemeDefaults.spacing
@@ -572,21 +724,39 @@ private fun ChatComposerArea(
                             shape = MaterialTheme.shapes.large
                         )
 
-                        FilledIconButton(
-                            onClick = onSendClick,
-                            enabled = !isGenerating && text.isNotBlank(),
-                            shape = CircleShape,
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = "Gửi câu hỏi",
-                                modifier = Modifier.size(20.dp)
-                            )
+                        if (isSending) {
+                            FilledIconButton(
+                                onClick = onCancelStreaming,
+                                shape = CircleShape,
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                ),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Stop,
+                                    contentDescription = "Dừng tạo câu trả lời",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        } else {
+                            FilledIconButton(
+                                onClick = onSendClick,
+                                enabled = !isGenerating && text.isNotBlank(),
+                                shape = CircleShape,
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = "Gửi câu hỏi",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
 

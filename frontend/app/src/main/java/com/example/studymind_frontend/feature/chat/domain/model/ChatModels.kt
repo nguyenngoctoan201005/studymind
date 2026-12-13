@@ -1,6 +1,23 @@
 package com.example.studymind_frontend.feature.chat.domain.model
 
+import com.example.studymind_frontend.core.common.AppError
 import com.example.studymind_frontend.feature.document.domain.model.DocumentStatus
+
+enum class StudyMode(
+    val apiValue: String,
+    val label: String,
+    val description: String
+) {
+    QA("QA", "Hỏi đáp nhanh", "Trả lời trực tiếp vào trọng tâm kèm trích dẫn trang nguồn"),
+    SOCRATIC("SOCRATIC", "Gia sư Socratic", "Gợi mở bằng câu hỏi dẫn dắt giúp bạn tự suy luận từng bước"),
+    FEYNMAN("FEYNMAN", "Giải thích dễ hiểu", "Diễn giải trực quan bằng ví dụ gần gũi rồi đối chiếu thuật ngữ"),
+    EXAM_DRILL("EXAM_DRILL", "Vấn đáp ôn thi", "AI hỏi từng câu kiểm tra và chấm nhận xét câu trả lời của bạn");
+
+    companion object {
+        fun fromRaw(raw: String?): StudyMode =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: QA
+    }
+}
 
 enum class MessageRole {
     USER,
@@ -31,6 +48,7 @@ data class ConversationDocument(
 data class Conversation(
     val id: String,
     val title: String,
+    val studyMode: StudyMode = StudyMode.QA,
     val documents: List<ConversationDocument>,
     val messageCount: Long,
     val createdAt: String,
@@ -86,3 +104,11 @@ data class ChatMessagePage(
     val totalPages: Int,
     val isLast: Boolean
 )
+
+sealed interface ChatStreamEvent {
+    data class Status(val stage: String, val message: String) : ChatStreamEvent
+    data class Sources(val sources: List<MessageSource>) : ChatStreamEvent
+    data class Delta(val text: String) : ChatStreamEvent
+    data class Done(val message: ChatMessage) : ChatStreamEvent
+    data class Error(val error: AppError) : ChatStreamEvent
+}

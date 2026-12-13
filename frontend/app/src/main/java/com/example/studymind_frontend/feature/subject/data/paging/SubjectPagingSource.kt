@@ -65,5 +65,8 @@ internal fun SubjectResponseDto.toDomain(): Subject = Subject(
     description = description,
     documentCount = documentCount,
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    examDate = examDate,
+    daysUntilExam = daysUntilExam,
+    targetWeeklyMinutes = targetWeeklyMinutes
 )

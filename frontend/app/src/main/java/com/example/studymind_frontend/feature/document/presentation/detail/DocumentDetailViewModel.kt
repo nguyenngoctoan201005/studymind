@@ -9,18 +9,26 @@ import com.example.studymind_frontend.core.common.AppError
 import com.example.studymind_frontend.core.common.AppResult
 import com.example.studymind_frontend.core.common.UiErrorMapper
 import com.example.studymind_frontend.core.config.AppConfig
+import com.example.studymind_frontend.feature.document.domain.model.DocumentSourceFormat
 import com.example.studymind_frontend.feature.document.domain.model.DocumentStatus
+import com.example.studymind_frontend.feature.document.domain.model.DocumentSummary
 import com.example.studymind_frontend.feature.document.domain.model.SummaryType
 import com.example.studymind_frontend.feature.document.domain.repository.DocumentRepository
 import com.example.studymind_frontend.feature.document.domain.repository.DocumentSummaryRepository
 import com.example.studymind_frontend.feature.document.domain.validation.DocumentValidation
 import com.example.studymind_frontend.feature.document.presentation.library.RenameDialogState
+import com.example.studymind_frontend.feature.note.domain.model.DocumentBookmark
+import com.example.studymind_frontend.feature.note.domain.model.NoteColorTag
+import com.example.studymind_frontend.feature.note.domain.model.StudyNote
+import com.example.studymind_frontend.feature.note.domain.repository.NoteRepository
 import com.example.studymind_frontend.feature.subject.domain.repository.SubjectRepository
 import com.example.studymind_frontend.ui.navigation.DocumentDetailTab
 import com.example.studymind_frontend.ui.navigation.StudyMindRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +45,8 @@ class DocumentDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val documentRepository: DocumentRepository,
     private val summaryRepository: DocumentSummaryRepository,
-    private val subjectRepository: SubjectRepository
+    private val subjectRepository: SubjectRepository,
+    private val noteRepository: NoteRepository
 ) : ViewModel() {
 
     private val route: StudyMindRoute.DocumentDetail = runCatching {
@@ -65,6 +74,8 @@ class DocumentDetailViewModel @Inject constructor(
     private var isPollingActive = false
     private var statusPollingJob: Job? = null
     private var pdfLoadJob: Job? = null
+    private var lastSyncedReadPage: Int? = null
+    private var didAutoResumeNotice = false
 
     init {
         loadInitialData()
@@ -73,6 +84,7 @@ class DocumentDetailViewModel @Inject constructor(
     fun loadInitialData() {
         loadSubjects()
         loadDocumentDetail()
+        loadBookmarksAndNotes()
     }
 
     private fun loadSubjects() {
@@ -90,14 +102,32 @@ class DocumentDetailViewModel @Inject constructor(
             when (val result = documentRepository.getDocumentDetail(route.documentId)) {
                 is AppResult.Success -> {
                     val doc = result.data
+                    val resolvedInitialPage = _uiState.value.initialPage ?: doc.lastReadPage?.takeIf { it > 1 }
+                    val shouldNotifyResume = _uiState.value.initialPage == null &&
+                        doc.lastReadPage != null &&
+                        doc.lastReadPage > 1 &&
+                        !didAutoResumeNotice
+                    if (shouldNotifyResume) {
+                        didAutoResumeNotice = true
+                    }
+                    lastSyncedReadPage = doc.lastReadPage
+
                     _uiState.update {
                         it.copy(
                             isLoadingDocument = false,
                             document = doc,
+                            initialPage = resolvedInitialPage,
                             documentError = null
                         )
                     }
-                    loadPdfPreview(forceRefresh = false)
+                    if (shouldNotifyResume) {
+                        _events.send(DocumentDetailEvent.ShowMessage("Tiếp tục đọc từ Trang ${doc.lastReadPage}."))
+                    }
+                    if (doc.sourceFormat == DocumentSourceFormat.PDF) {
+                        loadPdfPreview(forceRefresh = false)
+                    } else {
+                        loadStructuredPages()
+                    }
 
                     if (doc.status != DocumentStatus.READY) {
                         fetchDocumentStatusOnce()
@@ -126,10 +156,339 @@ class DocumentDetailViewModel @Inject constructor(
             if (summaryState.selectedType !in summaryState.loadedTypes && !summaryState.isLoadingFromDb) {
                 loadSummaryFromDb(summaryState.selectedType)
             }
+        } else if (tab == DocumentDetailTab.NOTES && !_uiState.value.notesTab.loadedOnce) {
+            loadBookmarksAndNotes()
         }
     }
 
-    // --- Tab 1: PDF Preview & Download ---
+    // --- Group 2: Reading Progress, Bookmarks & Study Notes ---
+
+    fun onPdfPageSettled(pageNumber: Int) {
+        val doc = _uiState.value.document ?: return
+        if (pageNumber < 1 || lastSyncedReadPage == pageNumber) return
+        val maxPages = doc.totalPages
+        if (maxPages != null && maxPages > 0 && pageNumber > maxPages) return
+
+        lastSyncedReadPage = pageNumber
+        viewModelScope.launch {
+            when (val res = documentRepository.updateReadingProgress(doc.id, pageNumber)) {
+                is AppResult.Success -> {
+                    _uiState.update { it.copy(document = res.data) }
+                    _events.send(DocumentDetailEvent.NotifyLibraryChanged)
+                }
+                is AppResult.Error -> {
+                    // Silent background failure; allow retry on next page change
+                    lastSyncedReadPage = null
+                }
+            }
+        }
+    }
+
+    fun onJumpToPdfPage(pageNumber: Int) {
+        _uiState.update {
+            it.copy(
+                selectedTab = DocumentDetailTab.PDF,
+                initialPage = pageNumber,
+                pdfJumpTrigger = it.pdfJumpTrigger + 1
+            )
+        }
+    }
+
+    fun loadBookmarksAndNotes() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(notesTab = it.notesTab.copy(isLoading = true, errorMessage = null)) }
+            coroutineScope {
+                val bmDeferred = async { noteRepository.listBookmarks(route.documentId) }
+                val notesDeferred = async { noteRepository.listNotes(documentId = route.documentId) }
+                val bmRes = bmDeferred.await()
+                val notesRes = notesDeferred.await()
+
+                val err = (bmRes as? AppResult.Error)?.let { UiErrorMapper.map(it.error).message }
+                    ?: (notesRes as? AppResult.Error)?.let { UiErrorMapper.map(it.error).message }
+
+                _uiState.update { state ->
+                    state.copy(
+                        notesTab = state.notesTab.copy(
+                            isLoading = false,
+                            loadedOnce = true,
+                            errorMessage = err,
+                            bookmarks = (bmRes as? AppResult.Success)?.data ?: state.notesTab.bookmarks,
+                            notes = (notesRes as? AppResult.Success)?.data ?: state.notesTab.notes
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun onToggleBookmarkOnPage(pageNumber: Int) {
+        val existing = _uiState.value.notesTab.bookmarks.firstOrNull { it.pageNumber == pageNumber }
+        _uiState.update {
+            it.copy(
+                bookmarkDialogPage = pageNumber,
+                bookmarkDialogInitialLabel = existing?.label,
+                bookmarkDialogIsExisting = existing != null
+            )
+        }
+    }
+
+    fun onOpenEditBookmarkDialog(bookmark: DocumentBookmark) {
+        _uiState.update {
+            it.copy(
+                bookmarkDialogPage = bookmark.pageNumber,
+                bookmarkDialogInitialLabel = bookmark.label,
+                bookmarkDialogIsExisting = true
+            )
+        }
+    }
+
+    fun onDismissBookmarkDialog() {
+        if (_uiState.value.isSavingBookmark) return
+        _uiState.update {
+            it.copy(
+                bookmarkDialogPage = null,
+                bookmarkDialogInitialLabel = null,
+                bookmarkDialogIsExisting = false
+            )
+        }
+    }
+
+    fun onConfirmBookmarkLabel(label: String?) {
+        val page = _uiState.value.bookmarkDialogPage ?: return
+        val wasExisting = _uiState.value.bookmarkDialogIsExisting
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingBookmark = true) }
+            when (val res = noteRepository.upsertBookmark(route.documentId, page, label)) {
+                is AppResult.Success -> {
+                    _uiState.update { s ->
+                        val updated = (s.notesTab.bookmarks.filterNot { it.pageNumber == page } + res.data)
+                            .sortedBy { it.pageNumber }
+                        s.copy(
+                            isSavingBookmark = false,
+                            bookmarkDialogPage = null,
+                            bookmarkDialogInitialLabel = null,
+                            bookmarkDialogIsExisting = false,
+                            notesTab = s.notesTab.copy(bookmarks = updated)
+                        )
+                    }
+                    val msg = if (wasExisting) "Đã cập nhật đánh dấu Trang $page." else "Đã đánh dấu Trang $page."
+                    _events.send(DocumentDetailEvent.ShowMessage(msg))
+                }
+                is AppResult.Error -> {
+                    _uiState.update { it.copy(isSavingBookmark = false) }
+                    _events.send(DocumentDetailEvent.ShowMessage(UiErrorMapper.map(res.error).message))
+                }
+            }
+        }
+    }
+
+    fun onRemoveBookmarkFromDialog() {
+        val page = _uiState.value.bookmarkDialogPage ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingBookmark = true) }
+            when (val res = noteRepository.deleteBookmarkByPage(route.documentId, page)) {
+                is AppResult.Success -> {
+                    _uiState.update { s ->
+                        s.copy(
+                            isSavingBookmark = false,
+                            bookmarkDialogPage = null,
+                            bookmarkDialogInitialLabel = null,
+                            bookmarkDialogIsExisting = false,
+                            notesTab = s.notesTab.copy(bookmarks = s.notesTab.bookmarks.filterNot { it.pageNumber == page })
+                        )
+                    }
+                    _events.send(DocumentDetailEvent.ShowMessage("Đã bỏ đánh dấu Trang $page."))
+                }
+                is AppResult.Error -> {
+                    _uiState.update { it.copy(isSavingBookmark = false) }
+                    _events.send(DocumentDetailEvent.ShowMessage(UiErrorMapper.map(res.error).message))
+                }
+            }
+        }
+    }
+
+    fun onDeleteBookmark(bookmark: DocumentBookmark) {
+        viewModelScope.launch {
+            when (val res = noteRepository.deleteBookmark(route.documentId, bookmark.id)) {
+                is AppResult.Success -> {
+                    _uiState.update { s ->
+                        s.copy(notesTab = s.notesTab.copy(bookmarks = s.notesTab.bookmarks.filterNot { it.id == bookmark.id }))
+                    }
+                    _events.send(DocumentDetailEvent.ShowMessage("Đã xóa đánh dấu Trang ${bookmark.pageNumber}."))
+                }
+                is AppResult.Error -> _events.send(DocumentDetailEvent.ShowMessage(UiErrorMapper.map(res.error).message))
+            }
+        }
+    }
+
+    fun onOpenCreateNoteSheet(prefillPageNumber: Int? = null) {
+        _uiState.update {
+            it.copy(
+                showNoteEditorSheet = true,
+                noteEditorInitialPage = prefillPageNumber,
+                editingNote = null,
+                noteEditorError = null
+            )
+        }
+    }
+
+    fun onOpenEditNoteSheet(note: StudyNote) {
+        _uiState.update {
+            it.copy(
+                showNoteEditorSheet = true,
+                noteEditorInitialPage = note.pageNumber,
+                editingNote = note,
+                noteEditorError = null
+            )
+        }
+    }
+
+    fun onDismissNoteEditor() {
+        if (_uiState.value.isSavingNote) return
+        _uiState.update {
+            it.copy(
+                showNoteEditorSheet = false,
+                noteEditorInitialPage = null,
+                editingNote = null,
+                noteEditorError = null
+            )
+        }
+    }
+
+    fun onSaveNote(
+        title: String,
+        content: String,
+        pageNumber: Int?,
+        colorTag: NoteColorTag,
+        isPinned: Boolean
+    ) {
+        val editing = _uiState.value.editingNote
+        val doc = _uiState.value.document
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingNote = true, noteEditorError = null) }
+            val result = if (editing == null) {
+                noteRepository.createNote(
+                    title = title,
+                    content = content,
+                    documentId = route.documentId,
+                    subjectId = doc?.subjectId,
+                    pageNumber = pageNumber,
+                    colorTag = colorTag,
+                    isPinned = isPinned
+                )
+            } else {
+                noteRepository.updateNote(
+                    noteId = editing.id,
+                    title = title,
+                    content = content,
+                    colorTag = colorTag,
+                    isPinned = isPinned,
+                    pageNumber = pageNumber
+                )
+            }
+            when (result) {
+                is AppResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isSavingNote = false,
+                            showNoteEditorSheet = false,
+                            noteEditorInitialPage = null,
+                            editingNote = null,
+                            noteEditorError = null
+                        )
+                    }
+                    _events.send(DocumentDetailEvent.ShowMessage(if (editing == null) "Đã lưu ghi chú." else "Đã cập nhật ghi chú."))
+                    loadBookmarksAndNotes()
+                }
+                is AppResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isSavingNote = false,
+                            noteEditorError = UiErrorMapper.map(result.error).message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun onSaveSummaryAsNote(summary: DocumentSummary) {
+        if (_uiState.value.isSavingNote) return
+        val doc = _uiState.value.document ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingNote = true) }
+            val title = "${summary.summaryType.label}: ${doc.title}".take(200)
+            when (val res = noteRepository.createNote(
+                title = title,
+                content = summary.content,
+                documentId = doc.id,
+                subjectId = doc.subjectId,
+                colorTag = NoteColorTag.PURPLE
+            )) {
+                is AppResult.Success -> {
+                    _uiState.update { it.copy(isSavingNote = false) }
+                    _events.send(DocumentDetailEvent.ShowMessage("Đã lưu bản \"${summary.summaryType.label}\" vào tab Ghi chú."))
+                    loadBookmarksAndNotes()
+                }
+                is AppResult.Error -> {
+                    _uiState.update { it.copy(isSavingNote = false) }
+                    _events.send(DocumentDetailEvent.ShowMessage(UiErrorMapper.map(res.error).message))
+                }
+            }
+        }
+    }
+
+    fun onTogglePinNote(note: StudyNote) {
+        viewModelScope.launch {
+            when (val res = noteRepository.updateNote(noteId = note.id, isPinned = !note.isPinned)) {
+                is AppResult.Success -> loadBookmarksAndNotes()
+                is AppResult.Error -> _events.send(DocumentDetailEvent.ShowMessage(UiErrorMapper.map(res.error).message))
+            }
+        }
+    }
+
+    fun onDeleteNote(note: StudyNote) {
+        viewModelScope.launch {
+            when (val res = noteRepository.deleteNote(note.id)) {
+                is AppResult.Success -> {
+                    _uiState.update { s ->
+                        s.copy(notesTab = s.notesTab.copy(notes = s.notesTab.notes.filterNot { it.id == note.id }))
+                    }
+                    _events.send(DocumentDetailEvent.ShowMessage("Đã xóa ghi chú."))
+                }
+                is AppResult.Error -> _events.send(DocumentDetailEvent.ShowMessage(UiErrorMapper.map(res.error).message))
+            }
+        }
+    }
+
+    // --- Tab 1: PDF Preview, Structured Office Pages & Download ---
+
+    fun loadStructuredPages() {
+        val doc = _uiState.value.document ?: return
+        if (doc.status == DocumentStatus.UPLOADED || doc.status == DocumentStatus.PROCESSING) {
+            _uiState.update { it.copy(structuredPagesState = StructuredPagesUiState.Loading) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(structuredPagesState = StructuredPagesUiState.Loading) }
+            when (val result = documentRepository.getDocumentPages(doc.id)) {
+                is AppResult.Success -> {
+                    _uiState.update {
+                        it.copy(structuredPagesState = StructuredPagesUiState.Ready(result.data.pages))
+                    }
+                }
+                is AppResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            structuredPagesState = StructuredPagesUiState.Error(
+                                UiErrorMapper.map(result.error).message
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     fun loadPdfPreview(forceRefresh: Boolean = false) {
         val doc = _uiState.value.document ?: return
@@ -550,8 +909,13 @@ class DocumentDetailViewModel @Inject constructor(
                 ) {
                     _events.send(DocumentDetailEvent.NotifyLibraryChanged)
                     // If currently on Summary tab and doc just turned READY, refresh DB summary status
-                    if (snapshot.status == DocumentStatus.READY && _uiState.value.selectedTab == DocumentDetailTab.SUMMARY) {
-                        loadSummaryFromDb(_uiState.value.summaryTab.selectedType)
+                    if (snapshot.status == DocumentStatus.READY) {
+                        if (_uiState.value.document?.sourceFormat != DocumentSourceFormat.PDF) {
+                            loadStructuredPages()
+                        }
+                        if (_uiState.value.selectedTab == DocumentDetailTab.SUMMARY) {
+                            loadSummaryFromDb(_uiState.value.summaryTab.selectedType)
+                        }
                     }
                 }
             }

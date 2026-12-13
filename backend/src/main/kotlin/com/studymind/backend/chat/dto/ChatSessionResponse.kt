@@ -1,5 +1,6 @@
 package com.studymind.backend.chat.dto
 
+import com.studymind.backend.chat.enums.StudyMode
 import com.studymind.backend.document.enums.DocumentStatus
 import java.time.Instant
 import java.util.UUID
@@ -16,6 +17,7 @@ data class ConversationDocumentSummary(
 data class ChatSessionResponse(
     val id: UUID,
     val title: String,
+    val studyMode: StudyMode = StudyMode.QA,
     val documentId: UUID?,
     val document: ConversationDocumentSummary?,
     val documentIds: List<UUID>,

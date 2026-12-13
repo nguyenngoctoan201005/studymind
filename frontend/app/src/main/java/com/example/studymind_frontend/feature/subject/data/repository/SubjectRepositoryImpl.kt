@@ -66,13 +66,20 @@ class SubjectRepositoryImpl @Inject constructor(
             safeApiCall(json) { subjectApi.getSubjectDetail(id) }.map { it.toDomain() }
         }
 
-    override suspend fun createSubject(name: String, description: String?): AppResult<Subject> =
+    override suspend fun createSubject(
+        name: String,
+        description: String?,
+        examDate: String?,
+        targetWeeklyMinutes: Int?
+    ): AppResult<Subject> =
         withContext(dispatchers.io) {
             safeApiCall(json) {
                 subjectApi.createSubject(
                     CreateSubjectRequestDto(
                         name = name.trim(),
-                        description = description?.trim()?.takeIf { it.isNotEmpty() }
+                        description = description?.trim()?.takeIf { it.isNotEmpty() },
+                        examDate = examDate?.trim()?.takeIf { it.isNotEmpty() },
+                        targetWeeklyMinutes = targetWeeklyMinutes
                     )
                 )
             }.map { it.toDomain() }
@@ -81,7 +88,10 @@ class SubjectRepositoryImpl @Inject constructor(
     override suspend fun updateSubject(
         id: String,
         name: String?,
-        description: String?
+        description: String?,
+        examDate: String?,
+        clearExamDate: Boolean,
+        targetWeeklyMinutes: Int?
     ): AppResult<Subject> = withContext(dispatchers.io) {
         safeApiCall(json) {
             subjectApi.updateSubject(
@@ -89,7 +99,10 @@ class SubjectRepositoryImpl @Inject constructor(
                 request = UpdateSubjectRequestDto(
                     name = name?.trim(),
                     // Preserve empty string "" so Backend clears description to null on PATCH
-                    description = description?.trim()
+                    description = description?.trim(),
+                    examDate = if (clearExamDate) null else examDate?.trim()?.takeIf { it.isNotEmpty() },
+                    clearExamDate = clearExamDate,
+                    targetWeeklyMinutes = targetWeeklyMinutes
                 )
             )
         }.map { it.toDomain() }

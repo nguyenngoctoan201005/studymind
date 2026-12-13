@@ -22,29 +22,38 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.FolderCopy
+import androidx.compose.material.icons.rounded.NoteAlt
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -67,8 +76,13 @@ import com.example.studymind_frontend.feature.document.presentation.components.A
 import com.example.studymind_frontend.feature.document.presentation.components.DeleteDocumentDialog
 import com.example.studymind_frontend.feature.document.presentation.components.DocumentActionsBottomSheet
 import com.example.studymind_frontend.feature.document.presentation.components.DocumentFilterSortBottomSheet
+import com.example.studymind_frontend.feature.document.presentation.components.DocumentPracticePickerBottomSheet
 import com.example.studymind_frontend.feature.document.presentation.components.RenameDocumentDialog
 import com.example.studymind_frontend.feature.document.presentation.components.UploadPdfBottomSheet
+import com.example.studymind_frontend.feature.flashcard.presentation.GenerateFlashcardsBottomSheet
+import com.example.studymind_frontend.feature.practice.presentation.DocumentStudyActionEvent
+import com.example.studymind_frontend.feature.practice.presentation.DocumentStudyActionsViewModel
+import com.example.studymind_frontend.feature.quiz.presentation.GenerateQuizBottomSheet
 import com.example.studymind_frontend.ui.components.DocumentCard
 import com.example.studymind_frontend.ui.components.ShimmerListPlaceholder
 import com.example.studymind_frontend.ui.components.StateFeedbackView
@@ -87,13 +101,20 @@ fun LibraryScreen(
     subjectsChangedFlag: Boolean,
     onConsumeNavigationResults: () -> Unit,
     onOpenSubjects: () -> Unit,
+    onOpenNotes: () -> Unit = {},
     onOpenDocumentDetail: (documentId: String) -> Unit,
     onOpenChatRoom: (conversationId: String) -> Unit,
+    onOpenQuizPlayer: (quizId: String) -> Unit = {},
+    onOpenFlashcardDeck: (deckId: String) -> Unit = {},
     onShowSnackbar: (message: String, actionLabel: String?, onAction: (() -> Unit)?) -> Unit,
     viewModel: LibraryViewModel = hiltViewModel(),
-    createConversationViewModel: CreateConversationViewModel = hiltViewModel()
+    createConversationViewModel: CreateConversationViewModel = hiltViewModel(),
+    studyActionsViewModel: DocumentStudyActionsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val studyActionsState by studyActionsViewModel.uiState.collectAsStateWithLifecycle()
+    var activeStudyDocument by remember { mutableStateOf<DocumentItem?>(null) }
+    var practicePickerDocument by remember { mutableStateOf<DocumentItem?>(null) }
     val pagingItems = viewModel.pagedDocuments.collectAsLazyPagingItems()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -148,6 +169,24 @@ fun LibraryScreen(
         viewModel.updateObservedPendingDocuments(loadedPendingIds)
     }
 
+    LaunchedEffect(studyActionsViewModel) {
+        studyActionsViewModel.events.collect { event ->
+            when (event) {
+                is DocumentStudyActionEvent.QuizCreated -> {
+                    activeStudyDocument = null
+                    onOpenQuizPlayer(event.quizId)
+                }
+                is DocumentStudyActionEvent.DeckCreated -> {
+                    activeStudyDocument = null
+                    onOpenFlashcardDeck(event.deckId)
+                }
+                is DocumentStudyActionEvent.ShowMessage -> {
+                    onShowSnackbar(event.message, null, null)
+                }
+            }
+        }
+    }
+
     // One-shot ViewModel events
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -185,25 +224,30 @@ fun LibraryScreen(
             StudyMindTopBar(
                 title = "Thư viện",
                 actions = {
-                    IconButton(onClick = onOpenSubjects) {
-                        Icon(
-                            imageVector = Icons.Rounded.FolderCopy,
-                            contentDescription = "Quản lý môn học"
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(end = 6.dp)
+                    ) {
+                        LibraryTopBarActionIcon(
+                            tooltip = "Sổ tay ghi chú",
+                            icon = Icons.Rounded.NoteAlt,
+                            active = false,
+                            onClick = onOpenNotes
                         )
-                    }
-                    IconButton(onClick = viewModel::onOpenFilterSortSheet) {
-                        BadgedBox(
-                            badge = {
-                                if (uiState.query.hasActiveFilterOrSort) {
-                                    Badge(containerColor = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FilterList,
-                                contentDescription = "Lọc và sắp xếp"
-                            )
-                        }
+                        LibraryTopBarActionIcon(
+                            tooltip = "Quản lý môn học",
+                            icon = Icons.Rounded.CollectionsBookmark,
+                            active = false,
+                            onClick = onOpenSubjects
+                        )
+                        LibraryTopBarActionIcon(
+                            tooltip = "Lọc và sắp xếp",
+                            icon = Icons.Rounded.Tune,
+                            active = uiState.query.hasActiveFilterOrSort,
+                            showBadge = uiState.query.hasActiveFilterOrSort,
+                            onClick = viewModel::onOpenFilterSortSheet
+                        )
                     }
                 }
             )
@@ -215,8 +259,8 @@ fun LibraryScreen(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 shape = MaterialTheme.shapes.large,
-                icon = { Icon(Icons.Rounded.Add, contentDescription = "Tải PDF") },
-                text = { Text("Tải PDF", style = MaterialTheme.typography.labelLarge) }
+                icon = { Icon(Icons.Rounded.Add, contentDescription = "Tải tài liệu") },
+                text = { Text("Tải tài liệu", style = MaterialTheme.typography.labelLarge) }
             )
         }
     ) { innerPadding ->
@@ -282,6 +326,7 @@ fun LibraryScreen(
                     onDocumentClick = { onOpenDocumentDetail(it.id) },
                     onMoreClick = viewModel::onOpenDocumentActions,
                     onAskAiClick = { doc -> createConversationViewModel.open(preselectedDocumentId = doc.id) },
+                    onPracticeClick = { doc -> practicePickerDocument = doc },
                     onRetryClick = viewModel::onRetryProcessing,
                     onProcessNowClick = viewModel::onTriggerProcess,
                     onUploadClick = viewModel::onOpenUploadSheet,
@@ -291,12 +336,20 @@ fun LibraryScreen(
         }
     }
 
-    // BS01: Upload PDF Sheet
+    // BS01: Upload Document Sheet (PDF, PPTX, DOCX)
     uiState.uploadSheet?.let { sheetState ->
         UploadPdfBottomSheet(
             state = sheetState,
             subjects = uiState.subjects,
-            onPickFileClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
+            onPickFileClick = {
+                pdfPickerLauncher.launch(
+                    arrayOf(
+                        "application/pdf",
+                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    )
+                )
+            },
             onTitleChange = viewModel::onUploadTitleChange,
             onSubjectSelected = viewModel::onUploadSubjectSelected,
             onConfirmUpload = { viewModel.onConfirmUpload(context.contentResolver) },
@@ -325,6 +378,16 @@ fun LibraryScreen(
             onAskAiClick = {
                 viewModel.onDismissDocumentActions()
                 createConversationViewModel.open(preselectedDocumentId = effective.id)
+            },
+            onCreateQuizClick = {
+                viewModel.onDismissDocumentActions()
+                activeStudyDocument = effective
+                studyActionsViewModel.openQuizSheet()
+            },
+            onCreateFlashcardsClick = {
+                viewModel.onDismissDocumentActions()
+                activeStudyDocument = effective
+                studyActionsViewModel.openFlashcardsSheet()
             },
             onProcessNowClick = { viewModel.onTriggerProcess(effective) },
             onRetryClick = { viewModel.onRetryProcessing(effective) },
@@ -369,6 +432,70 @@ fun LibraryScreen(
         viewModel = createConversationViewModel,
         onConversationCreated = onOpenChatRoom
     )
+
+    // Practice Picker Sheet (Quiz AI / Flashcards AI) from "Ôn tập" button on DocumentCard
+    practicePickerDocument?.let { doc ->
+        DocumentPracticePickerBottomSheet(
+            documentTitle = doc.title,
+            onCreateQuizClick = {
+                practicePickerDocument = null
+                activeStudyDocument = doc
+                studyActionsViewModel.openQuizSheet()
+            },
+            onCreateFlashcardsClick = {
+                practicePickerDocument = null
+                activeStudyDocument = doc
+                studyActionsViewModel.openFlashcardsSheet()
+            },
+            onDismiss = { practicePickerDocument = null }
+        )
+    }
+
+    // AI Quiz Generator Sheet from DocumentCard / BS03
+    val studyDoc = activeStudyDocument
+    if (studyActionsState.showGenerateQuizSheet && studyDoc != null) {
+        GenerateQuizBottomSheet(
+            documentTitle = studyDoc.title,
+            totalPages = studyDoc.totalPages,
+            isGenerating = studyActionsState.isGeneratingQuiz,
+            errorMessage = studyActionsState.quizError,
+            onConfirm = { count, diff, from, to ->
+                studyActionsViewModel.generateQuiz(
+                    documentId = studyDoc.id,
+                    questionCount = count,
+                    difficulty = diff,
+                    pageFrom = from,
+                    pageTo = to
+                )
+            },
+            onDismiss = {
+                studyActionsViewModel.dismissQuizSheet()
+                activeStudyDocument = null
+            }
+        )
+    }
+
+    // AI Flashcards Generator Sheet from BS03
+    if (studyActionsState.showGenerateFlashcardsSheet && studyDoc != null) {
+        GenerateFlashcardsBottomSheet(
+            documentTitle = studyDoc.title,
+            totalPages = studyDoc.totalPages,
+            isGenerating = studyActionsState.isGeneratingFlashcards,
+            errorMessage = studyActionsState.flashcardsError,
+            onConfirm = { count, from, to ->
+                studyActionsViewModel.generateFlashcards(
+                    documentId = studyDoc.id,
+                    cardCount = count,
+                    pageFrom = from,
+                    pageTo = to
+                )
+            },
+            onDismiss = {
+                studyActionsViewModel.dismissFlashcardsSheet()
+                activeStudyDocument = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -379,6 +506,7 @@ private fun LibraryDocumentsBody(
     onDocumentClick: (DocumentItem) -> Unit,
     onMoreClick: (DocumentItem) -> Unit,
     onAskAiClick: (DocumentItem) -> Unit,
+    onPracticeClick: (DocumentItem) -> Unit,
     onRetryClick: (DocumentItem) -> Unit,
     onProcessNowClick: (DocumentItem) -> Unit,
     onUploadClick: () -> Unit,
@@ -418,8 +546,8 @@ private fun LibraryDocumentsBody(
                     StateFeedbackView(
                         icon = Icons.Rounded.Description,
                         title = "Chưa có tài liệu nào",
-                        description = "Tải lên giáo trình, slide hoặc bài báo PDF để tóm tắt AI và hỏi đáp có trích dẫn.",
-                        actionLabel = "Tải PDF đầu tiên",
+                        description = "Tải lên giáo trình PDF, slide PowerPoint (.pptx) hoặc tài liệu Word (.docx) để tóm tắt AI và hỏi đáp có trích dẫn.",
+                        actionLabel = "Tải tài liệu đầu tiên",
                         onActionClick = onUploadClick
                     )
                 }
@@ -453,6 +581,7 @@ private fun LibraryDocumentsBody(
                             onCardClick = { onDocumentClick(effective) },
                             onMoreClick = { onMoreClick(effective) },
                             onAskAiClick = { onAskAiClick(effective) },
+                            onPracticeClick = { onPracticeClick(effective) },
                             onRetryClick = { onRetryClick(effective) },
                             onProcessNowClick = { onProcessNowClick(effective) }
                         )
@@ -494,6 +623,53 @@ private fun LibraryDocumentsBody(
                     }
                     else -> Unit
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibraryTopBarActionIcon(
+    tooltip: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    active: Boolean,
+    showBadge: Boolean = false,
+    onClick: () -> Unit
+) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(tooltip) } },
+        state = rememberTooltipState()
+    ) {
+        FilledTonalIconButton(
+            onClick = onClick,
+            modifier = Modifier.size(38.dp),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = if (active) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                },
+                contentColor = if (active) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        ) {
+            BadgedBox(
+                badge = {
+                    if (showBadge) {
+                        Badge(containerColor = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = tooltip,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }

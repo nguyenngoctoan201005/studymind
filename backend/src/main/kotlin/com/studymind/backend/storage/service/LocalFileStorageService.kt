@@ -3,9 +3,12 @@ package com.studymind.backend.storage.service
 import com.studymind.backend.common.exception.BusinessException
 import com.studymind.backend.common.exception.ErrorCode
 import com.studymind.backend.common.exception.ResourceNotFoundException
+import com.studymind.backend.document.enums.DocumentSourceFormat
 import com.studymind.backend.storage.config.StorageProperties
 import jakarta.annotation.PostConstruct
 import org.apache.pdfbox.Loader
+import org.apache.poi.xslf.usermodel.XMLSlideShow
+import org.apache.poi.xwpf.usermodel.XWPFDocument
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.core.io.Resource
@@ -42,6 +45,72 @@ class LocalFileStorageService(
             throw ex
         } catch (ex: IOException) {
             throw BusinessException(ErrorCode.STORAGE_ERROR, "Failed to initialize storage directory", cause = ex)
+        }
+    }
+
+    override fun storeDocument(file: MultipartFile, subDirectory: String?): StoredFile {
+        if (file.isEmpty || file.size <= 0L) {
+            throw BusinessException(ErrorCode.EMPTY_FILE)
+        }
+        if (file.size > storageProperties.maxFileSizeBytes) {
+            throw BusinessException(ErrorCode.FILE_TOO_LARGE)
+        }
+
+        val format = DocumentSourceFormat.fromExtensionOrMime(file.originalFilename, file.contentType)
+            ?: throw BusinessException(ErrorCode.UNSUPPORTED_FILE_TYPE)
+
+        if (format == DocumentSourceFormat.PDF) {
+            return storePdf(file, subDirectory)
+        }
+
+        val targetDir = resolveTargetDirectory(subDirectory)
+        var tempFile: Path? = null
+
+        return try {
+            Files.createDirectories(targetDir)
+            assertRealPathInsideRoot(targetDir)
+            tempFile = Files.createTempFile(targetDir, ".upload-", ".tmp")
+
+            val actualSize = file.inputStream.use { stream ->
+                writeWithSizeLimit(stream, tempFile)
+            }
+            if (actualSize <= 0L) {
+                throw BusinessException(ErrorCode.EMPTY_FILE)
+            }
+
+            val pageCount = validateOfficeFile(tempFile, format)
+
+            val storedFileName = "${UUID.randomUUID()}${format.extension}"
+            val finalPath = targetDir.resolve(storedFileName).normalize()
+            assertInsideRoot(finalPath)
+
+            try {
+                Files.move(tempFile, finalPath)
+                tempFile = null
+            } catch (ex: FileAlreadyExistsException) {
+                throw BusinessException(ErrorCode.CONFLICT, "Target storage file already exists", cause = ex)
+            }
+
+            val relativePath = rootLocation.relativize(finalPath)
+                .toString()
+                .replace('\\', '/')
+
+            StoredFile(
+                relativePath = relativePath,
+                storedFileName = storedFileName,
+                fileSize = actualSize,
+                contentType = format.mimeType,
+                pageCount = pageCount,
+                sourceFormat = format
+            )
+        } catch (ex: BusinessException) {
+            throw ex
+        } catch (ex: IOException) {
+            throw BusinessException(ErrorCode.STORAGE_ERROR, "Failed to store uploaded Office document", cause = ex)
+        } finally {
+            if (tempFile != null) {
+                runCatching { Files.deleteIfExists(tempFile) }
+            }
         }
     }
 
@@ -283,6 +352,44 @@ class LocalFileStorageService(
         }
     }
 
+    private fun validateOfficeFile(filePath: Path, format: DocumentSourceFormat): Int? {
+        val header = ByteArray(ZIP_MAGIC_BYTES.size)
+        val bytesRead = Files.newInputStream(filePath).use { it.read(header) }
+        if (bytesRead < ZIP_MAGIC_BYTES.size || !header.contentEquals(ZIP_MAGIC_BYTES)) {
+            throw BusinessException(ErrorCode.UNSUPPORTED_FILE_TYPE)
+        }
+
+        return try {
+            Files.newInputStream(filePath).use { input ->
+                when (format) {
+                    DocumentSourceFormat.PPTX -> XMLSlideShow(input).use { pptx ->
+                        val count = pptx.slides.size
+                        if (count <= 0) {
+                            throw BusinessException(
+                                ErrorCode.PDF_EXTRACTION_ERROR,
+                                "PPTX presentation must contain at least one slide"
+                            )
+                        }
+                        count
+                    }
+                    DocumentSourceFormat.DOCX -> XWPFDocument(input).use {
+                        // Exact logical page count is determined during text extraction.
+                        null
+                    }
+                    DocumentSourceFormat.PDF -> null
+                }
+            }
+        } catch (ex: BusinessException) {
+            throw ex
+        } catch (ex: Exception) {
+            throw BusinessException(
+                errorCode = ErrorCode.INVALID_REQUEST,
+                message = "Uploaded file is not a valid ${format.name} document",
+                cause = ex
+            )
+        }
+    }
+
     private fun resolveTargetDirectory(subDirectory: String?): Path {
         if (subDirectory.isNullOrBlank()) {
             return rootLocation
@@ -351,6 +458,7 @@ class LocalFileStorageService(
 
     companion object {
         private val PDF_MAGIC_BYTES = byteArrayOf(0x25, 0x50, 0x44, 0x46, 0x2D)
+        private val ZIP_MAGIC_BYTES = byteArrayOf(0x50, 0x4B, 0x03, 0x04)
         private val SAFE_SEGMENT_REGEX = Regex("^[a-zA-Z0-9_-]{1,64}$")
         private const val TRASH_DIR_NAME = ".trash"
     }

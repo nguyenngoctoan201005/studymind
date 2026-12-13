@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 enum class DocumentDetailTab {
     PDF,
     SUMMARY,
+    NOTES,
     CHATS
 }
 
@@ -40,9 +41,35 @@ sealed interface StudyMindRoute {
     @Serializable
     data object Library : StudyMindRoute
 
+    // Active Learning Tab 2: Practice Hub (Flashcards SM-2 & AI Quizzes)
+    @Serializable
+    data object PracticeHub : StudyMindRoute
+
+    // Quiz Player & Result
+    @Serializable
+    data class QuizPlayer(val quizId: String) : StudyMindRoute
+
+    @Serializable
+    data class QuizResult(val attemptId: String) : StudyMindRoute
+
+    // Flashcard Deck Detail & SM-2 Review
+    @Serializable
+    data class FlashcardDeckDetail(val deckId: String) : StudyMindRoute
+
+    @Serializable
+    data class FlashcardReview(
+        val deckId: String? = null,
+        val subjectId: String? = null,
+        val documentId: String? = null
+    ) : StudyMindRoute
+
     // S05: Subject Management
     @Serializable
     data object Subjects : StudyMindRoute
+
+    // Global Study Notebook (Bookmarks & Markdown Notes)
+    @Serializable
+    data object Notes : StudyMindRoute
 
     // S06: Document Detail (PDF / Summary / Related Chats)
     @Serializable

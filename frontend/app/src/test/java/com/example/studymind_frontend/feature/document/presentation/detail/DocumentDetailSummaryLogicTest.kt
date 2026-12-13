@@ -17,6 +17,10 @@ import com.example.studymind_frontend.feature.document.domain.model.PdfUploadPay
 import com.example.studymind_frontend.feature.document.domain.model.SummaryType
 import com.example.studymind_frontend.feature.document.domain.repository.DocumentRepository
 import com.example.studymind_frontend.feature.document.domain.repository.DocumentSummaryRepository
+import com.example.studymind_frontend.feature.note.domain.model.DocumentBookmark
+import com.example.studymind_frontend.feature.note.domain.model.NoteColorTag
+import com.example.studymind_frontend.feature.note.domain.model.StudyNote
+import com.example.studymind_frontend.feature.note.domain.repository.NoteRepository
 import com.example.studymind_frontend.feature.subject.domain.model.Subject
 import com.example.studymind_frontend.feature.subject.domain.model.SubjectSortOption
 import com.example.studymind_frontend.feature.subject.domain.repository.SubjectRepository
@@ -158,7 +162,8 @@ class DocumentDetailSummaryLogicTest {
             savedStateHandle = handle,
             documentRepository = FakeDocumentRepository(),
             summaryRepository = summaryRepo,
-            subjectRepository = FakeSubjectRepository()
+            subjectRepository = FakeSubjectRepository(),
+            noteRepository = FakeNoOpNoteRepository()
         )
     }
 
@@ -240,6 +245,7 @@ private class FakeDocumentRepository : DocumentRepository {
     )
     override suspend fun renameDocument(id: String, newTitle: String): AppResult<DocumentItem> = getDocumentDetail(id)
     override suspend fun assignDocumentSubject(id: String, subjectId: String?): AppResult<DocumentItem> = getDocumentDetail(id)
+    override suspend fun updateReadingProgress(id: String, lastReadPage: Int): AppResult<DocumentItem> = getDocumentDetail(id)
     override suspend fun getDocumentStatus(id: String): AppResult<DocumentStatusSnapshot> = AppResult.Error(AppError.Unknown())
     override suspend fun triggerProcess(id: String): AppResult<DocumentProcessingTicket> = AppResult.Error(AppError.Unknown())
     override suspend fun retryProcessing(id: String): AppResult<DocumentProcessingTicket> = AppResult.Error(AppError.Unknown())
@@ -258,7 +264,20 @@ private class FakeSubjectRepository : SubjectRepository {
     override fun observeSubjectsPaged(keyword: String?, sort: SubjectSortOption): Flow<PagingData<Subject>> = emptyFlow()
     override suspend fun getAllSubjects(keyword: String?): AppResult<List<Subject>> = AppResult.Success(emptyList())
     override suspend fun getSubjectDetail(id: String): AppResult<Subject> = AppResult.Error(AppError.Unknown())
-    override suspend fun createSubject(name: String, description: String?): AppResult<Subject> = AppResult.Error(AppError.Unknown())
-    override suspend fun updateSubject(id: String, name: String?, description: String?): AppResult<Subject> = AppResult.Error(AppError.Unknown())
+    override suspend fun createSubject(name: String, description: String?, examDate: String?, targetWeeklyMinutes: Int?): AppResult<Subject> = AppResult.Error(AppError.Unknown())
+    override suspend fun updateSubject(id: String, name: String?, description: String?, examDate: String?, clearExamDate: Boolean, targetWeeklyMinutes: Int?): AppResult<Subject> = AppResult.Error(AppError.Unknown())
     override suspend fun deleteSubject(id: String): AppResult<Unit> = AppResult.Success(Unit)
+}
+
+private class FakeNoOpNoteRepository : NoteRepository {
+    override suspend fun listBookmarks(documentId: String): AppResult<List<DocumentBookmark>> = AppResult.Success(emptyList())
+    override suspend fun upsertBookmark(documentId: String, pageNumber: Int, label: String?): AppResult<DocumentBookmark> = AppResult.Error(AppError.Unknown())
+    override suspend fun deleteBookmark(documentId: String, bookmarkId: String): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun deleteBookmarkByPage(documentId: String, pageNumber: Int): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun listNotes(documentId: String?, subjectId: String?, colorTag: NoteColorTag?, query: String?, page: Int, size: Int): AppResult<List<StudyNote>> = AppResult.Success(emptyList())
+    override suspend fun getNoteDetail(noteId: String): AppResult<StudyNote> = AppResult.Error(AppError.Unknown())
+    override suspend fun createNote(title: String, content: String, documentId: String?, subjectId: String?, pageNumber: Int?, colorTag: NoteColorTag, isPinned: Boolean): AppResult<StudyNote> = AppResult.Error(AppError.Unknown())
+    override suspend fun createNoteFromMessage(messageId: String, title: String?, colorTag: NoteColorTag): AppResult<StudyNote> = AppResult.Error(AppError.Unknown())
+    override suspend fun updateNote(noteId: String, title: String?, content: String?, colorTag: NoteColorTag?, isPinned: Boolean?, pageNumber: Int?, subjectId: String?): AppResult<StudyNote> = AppResult.Error(AppError.Unknown())
+    override suspend fun deleteNote(noteId: String): AppResult<Unit> = AppResult.Success(Unit)
 }

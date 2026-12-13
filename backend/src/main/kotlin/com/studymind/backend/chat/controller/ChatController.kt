@@ -15,8 +15,10 @@ import com.studymind.backend.security.model.SecurityUser
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
+import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
@@ -156,6 +158,17 @@ class ChatController(
             .created(location)
             .body(ApiResponse.success(data = assistantMessage, message = "Answer generated successfully"))
     }
+
+    @PostMapping(
+        value = ["/{id}/messages/stream"],
+        produces = [MediaType.TEXT_EVENT_STREAM_VALUE]
+    )
+    @Operation(summary = "Stream an AI RAG answer with real-time SSE token deltas and source citations")
+    fun streamMessage(
+        @AuthenticationPrincipal principal: SecurityUser,
+        @PathVariable id: UUID,
+        @Valid @RequestBody request: AskQuestionRequest
+    ): SseEmitter = chatMessageService.streamMessage(principal.id, id, request)
 
     @GetMapping("/{id}/messages")
     @Operation(summary = "Get paginated message history of an owned conversation in chronological order")

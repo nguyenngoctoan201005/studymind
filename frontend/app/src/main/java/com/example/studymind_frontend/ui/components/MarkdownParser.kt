@@ -10,6 +10,7 @@ sealed interface MarkdownBlock {
     data class OrderedItem(val indentLevel: Int, val number: String, val text: String) : MarkdownBlock
     data class Quote(val text: String) : MarkdownBlock
     data class CodeBlock(val language: String?, val code: String) : MarkdownBlock
+    data class MathBlock(val latex: String) : MarkdownBlock
     data class Table(val headers: List<String>, val rows: List<List<String>>) : MarkdownBlock
     data object HorizontalRule : MarkdownBlock
 }
@@ -51,6 +52,69 @@ object MarkdownParser {
                 }
                 if (i < lines.size) i++ // consume closing fence
                 blocks.add(MarkdownBlock.CodeBlock(language = lang, code = codeLines.joinToString("\n")))
+                continue
+            }
+
+            // 1b. Display Math Block: $$...$$ or \[...\]
+            if (trimmed.startsWith("$$")) {
+                val afterOpen = trimmed.removePrefix("$$")
+                val sameLineClose = afterOpen.indexOf("$$")
+                if (sameLineClose >= 0 && afterOpen.substring(0, sameLineClose).isNotBlank()) {
+                    val latex = afterOpen.substring(0, sameLineClose).trim()
+                    blocks.add(MarkdownBlock.MathBlock(latex = latex))
+                    i++
+                    continue
+                }
+                val mathLines = mutableListOf<String>()
+                if (afterOpen.isNotBlank()) {
+                    mathLines.add(afterOpen.trim())
+                }
+                i++
+                while (i < lines.size) {
+                    val curTrim = lines[i].trim()
+                    if (curTrim.endsWith("$$")) {
+                        val beforeClose = curTrim.removeSuffix("$$").trim()
+                        if (beforeClose.isNotEmpty()) mathLines.add(beforeClose)
+                        i++
+                        break
+                    }
+                    mathLines.add(lines[i])
+                    i++
+                }
+                val latexBody = mathLines.joinToString("\n").trim()
+                if (latexBody.isNotEmpty()) {
+                    blocks.add(MarkdownBlock.MathBlock(latex = latexBody))
+                }
+                continue
+            }
+
+            if (trimmed.startsWith("\\[")) {
+                val afterOpen = trimmed.removePrefix("\\[")
+                val sameLineClose = afterOpen.indexOf("\\]")
+                if (sameLineClose >= 0) {
+                    val latex = afterOpen.substring(0, sameLineClose).trim()
+                    if (latex.isNotEmpty()) blocks.add(MarkdownBlock.MathBlock(latex = latex))
+                    i++
+                    continue
+                }
+                val mathLines = mutableListOf<String>()
+                if (afterOpen.isNotBlank()) mathLines.add(afterOpen.trim())
+                i++
+                while (i < lines.size) {
+                    val curTrim = lines[i].trim()
+                    if (curTrim.endsWith("\\]")) {
+                        val beforeClose = curTrim.removeSuffix("\\]").trim()
+                        if (beforeClose.isNotEmpty()) mathLines.add(beforeClose)
+                        i++
+                        break
+                    }
+                    mathLines.add(lines[i])
+                    i++
+                }
+                val latexBody = mathLines.joinToString("\n").trim()
+                if (latexBody.isNotEmpty()) {
+                    blocks.add(MarkdownBlock.MathBlock(latex = latexBody))
+                }
                 continue
             }
 
@@ -132,6 +196,8 @@ object MarkdownParser {
                 if (nextTrim.isEmpty() ||
                     nextTrim.startsWith("```") ||
                     nextTrim.startsWith("~~~") ||
+                    nextTrim.startsWith("$$") ||
+                    nextTrim.startsWith("\\[") ||
                     nextTrim.startsWith(">") ||
                     HEADING_REGEX.matches(nextTrim) ||
                     BULLET_REGEX.matches(nextRaw) ||

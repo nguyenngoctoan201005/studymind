@@ -48,7 +48,9 @@ class SubjectService(
                 Subject(
                     user = userRepository.getReferenceById(userId),
                     name = normalizedName,
-                    description = normalizedDescription
+                    description = normalizedDescription,
+                    examDate = request.examDate,
+                    targetWeeklyMinutes = normalizeTargetWeeklyMinutes(request.targetWeeklyMinutes) ?: 180
                 )
             )
         } catch (ex: DataIntegrityViolationException) {
@@ -137,6 +139,16 @@ class SubjectService(
             subject.description = normalizeDescription(request.description)
         }
 
+        if (request.clearExamDate) {
+            subject.examDate = null
+        } else if (request.examDate != null) {
+            subject.examDate = request.examDate
+        }
+
+        if (request.targetWeeklyMinutes != null) {
+            subject.targetWeeklyMinutes = normalizeTargetWeeklyMinutes(request.targetWeeklyMinutes)!!
+        }
+
         val saved = try {
             subjectRepository.saveAndFlush(subject)
         } catch (ex: DataIntegrityViolationException) {
@@ -201,6 +213,18 @@ class SubjectService(
             )
         }
         return cleaned.ifEmpty { null }
+    }
+
+    private fun normalizeTargetWeeklyMinutes(raw: Int?): Int? {
+        if (raw == null) return null
+        if (raw !in 15..10080) {
+            throw BusinessException(
+                errorCode = ErrorCode.VALIDATION_ERROR,
+                message = "Validation failed",
+                fieldErrors = mapOf("targetWeeklyMinutes" to "targetWeeklyMinutes must be between 15 and 10080")
+            )
+        }
+        return raw
     }
 
     private fun validatePagination(page: Int, size: Int) {

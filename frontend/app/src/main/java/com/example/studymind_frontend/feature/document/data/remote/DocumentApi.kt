@@ -46,6 +46,11 @@ interface DocumentApi {
         @Path("id") id: String
     ): Response<ApiResponseDto<DocumentResponseDto>>
 
+    @GET("documents/{id}/pages")
+    suspend fun getDocumentPages(
+        @Path("id") id: String
+    ): Response<ApiResponseDto<DocumentPagesResponseDto>>
+
     @PATCH("documents/{id}")
     suspend fun updateDocument(
         @Path("id") id: String,
@@ -56,6 +61,12 @@ interface DocumentApi {
     suspend fun assignDocumentSubject(
         @Path("id") id: String,
         @Body request: AssignDocumentSubjectRequestDto
+    ): Response<ApiResponseDto<DocumentResponseDto>>
+
+    @PATCH("documents/{id}/reading-progress")
+    suspend fun updateReadingProgress(
+        @Path("id") id: String,
+        @Body request: UpdateReadingProgressRequestDto
     ): Response<ApiResponseDto<DocumentResponseDto>>
 
     @GET("documents/{id}/status")
@@ -90,6 +101,6 @@ interface DocumentApi {
     @GET("documents/{id}/download")
     suspend fun downloadDocument(
         @Path("id") id: String,
-        @Header("Accept") accept: String = "application/pdf"
+        @Header("Accept") accept: String = "*/*"
     ): Response<ResponseBody>
 }

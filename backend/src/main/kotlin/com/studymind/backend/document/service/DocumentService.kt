@@ -1,16 +1,22 @@
 package com.studymind.backend.document.service
 
 import com.studymind.backend.ai.vectorstore.VectorStoreService
+import com.studymind.backend.analytics.service.StudyAnalyticsService
 import com.studymind.backend.common.exception.BusinessException
 import com.studymind.backend.common.exception.ErrorCode
 import com.studymind.backend.common.response.PageResponse
 import com.studymind.backend.document.dto.AssignDocumentSubjectRequest
+import com.studymind.backend.document.dto.DocumentPageResponse
+import com.studymind.backend.document.dto.DocumentPagesResponse
 import com.studymind.backend.document.dto.DocumentResponse
 import com.studymind.backend.document.dto.DocumentStatusResponse
 import com.studymind.backend.document.dto.UpdateDocumentRequest
+import com.studymind.backend.document.dto.UpdateReadingProgressRequest
 import com.studymind.backend.document.entity.Document
+import com.studymind.backend.document.enums.DocumentSourceFormat
 import com.studymind.backend.document.enums.DocumentStatus
 import com.studymind.backend.document.mapper.DocumentMapper
+import com.studymind.backend.document.repository.DocumentExtractedPageRepository
 import com.studymind.backend.document.repository.DocumentRepository
 import com.studymind.backend.storage.service.FileStorageService
 import com.studymind.backend.storage.service.StoredFile
@@ -27,6 +33,7 @@ import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.multipart.MultipartFile
 import java.io.IOException
+import java.time.Instant
 import java.util.UUID
 
 data class DocumentFileDownload(
@@ -39,12 +46,14 @@ data class DocumentFileDownload(
 @Service
 class DocumentService(
     private val documentRepository: DocumentRepository,
+    private val documentExtractedPageRepository: DocumentExtractedPageRepository,
     private val subjectRepository: SubjectRepository,
     private val userRepository: UserRepository,
     private val fileStorageService: FileStorageService,
     private val documentMapper: DocumentMapper,
     private val vectorStoreService: VectorStoreService,
     private val processingStateService: DocumentProcessingStateService,
+    private val studyAnalyticsService: StudyAnalyticsService,
     private val eventPublisher: ApplicationEventPublisher
 ) {
     private val log = LoggerFactory.getLogger(DocumentService::class.java)
@@ -55,10 +64,10 @@ class DocumentService(
         file: MultipartFile,
         title: String?
     ): DocumentResponse {
-        val sanitizedFileName = sanitizeOriginalFileName(file.originalFilename)
-        val resolvedTitle = resolveUploadTitle(title, sanitizedFileName)
+        // Validate explicit title before touching disk storage to avoid unnecessary I/O or orphan files.
+        validateExplicitTitle(title)
 
-        val storedFile = fileStorageService.storePdf(
+        val storedFile = fileStorageService.storeDocument(
             file = file,
             subDirectory = userId.toString()
         )
@@ -75,6 +84,9 @@ class DocumentService(
             rollbackCleanupRegistered = true
         }
 
+        val sanitizedFileName = sanitizeOriginalFileName(file.originalFilename, storedFile.sourceFormat)
+        val resolvedTitle = resolveUploadTitle(title, sanitizedFileName)
+
         val savedDocument = try {
             val document = Document(
                 user = userRepository.getReferenceById(userId),
@@ -83,6 +95,7 @@ class DocumentService(
                 filePath = storedFile.relativePath,
                 fileSize = storedFile.fileSize,
                 contentType = storedFile.contentType,
+                sourceFormat = storedFile.sourceFormat,
                 status = DocumentStatus.UPLOADED,
                 totalPages = storedFile.pageCount,
                 totalChunks = 0,
@@ -183,6 +196,34 @@ class DocumentService(
         return documentMapper.toResponse(document)
     }
 
+    @Transactional(readOnly = true)
+    fun getDocumentPages(
+        userId: UUID,
+        documentId: UUID
+    ): DocumentPagesResponse {
+        val document = documentRepository.findDetailByIdAndUserId(documentId, userId)
+            ?: throw BusinessException(ErrorCode.DOCUMENT_NOT_FOUND)
+        val storedPages = documentExtractedPageRepository
+            .findAllByDocument_IdAndProcessingVersionOrderByPageNumberAsc(
+                documentId = documentId,
+                processingVersion = document.processingVersion
+            )
+            .map { page ->
+                DocumentPageResponse(
+                    pageNumber = page.pageNumber,
+                    pageTitle = page.pageTitle,
+                    content = page.content
+                )
+            }
+        return DocumentPagesResponse(
+            documentId = requireNotNull(document.id),
+            title = document.title,
+            sourceFormat = document.sourceFormat,
+            totalPages = document.totalPages ?: storedPages.size,
+            pages = storedPages
+        )
+    }
+
     @Transactional
     fun updateDocument(
         userId: UUID,
@@ -212,6 +253,41 @@ class DocumentService(
         }
 
         val saved = documentRepository.saveAndFlush(document)
+        studyAnalyticsService.recordReadingProgressActivity(userId)
+        return documentMapper.toResponse(saved)
+    }
+
+    @Transactional
+    fun updateReadingProgress(
+        userId: UUID,
+        documentId: UUID,
+        request: UpdateReadingProgressRequest
+    ): DocumentResponse {
+        val document = documentRepository.findDetailByIdAndUserId(documentId, userId)
+            ?: throw BusinessException(ErrorCode.DOCUMENT_NOT_FOUND)
+
+        val totalPages = document.totalPages
+        if (request.lastReadPage < 1) {
+            throw BusinessException(
+                errorCode = ErrorCode.VALIDATION_ERROR,
+                message = "Validation failed",
+                fieldErrors = mapOf("lastReadPage" to "lastReadPage must be at least 1")
+            )
+        }
+        if (totalPages != null && totalPages > 0 && request.lastReadPage > totalPages) {
+            throw BusinessException(
+                errorCode = ErrorCode.VALIDATION_ERROR,
+                message = "Validation failed",
+                fieldErrors = mapOf("lastReadPage" to "lastReadPage must not exceed totalPages ($totalPages)")
+            )
+        }
+
+        document.lastReadPage = request.lastReadPage
+        document.maxReadPage = maxOf(document.maxReadPage, request.lastReadPage)
+        document.lastOpenedAt = Instant.now()
+
+        val saved = documentRepository.saveAndFlush(document)
+        studyAnalyticsService.recordReadingProgressActivity(userId)
         return documentMapper.toResponse(saved)
     }
 
@@ -412,6 +488,19 @@ class DocumentService(
         return "%$escaped%"
     }
 
+    private fun validateExplicitTitle(rawTitle: String?) {
+        if (!rawTitle.isNullOrBlank()) {
+            val cleaned = sanitizeText(rawTitle)
+            if (cleaned.length > MAX_TITLE_LENGTH) {
+                throw BusinessException(
+                    errorCode = ErrorCode.VALIDATION_ERROR,
+                    message = "Validation failed",
+                    fieldErrors = mapOf("title" to "Title must not exceed $MAX_TITLE_LENGTH characters")
+                )
+            }
+        }
+    }
+
     private fun resolveUploadTitle(rawTitle: String?, sanitizedFileName: String): String {
         if (!rawTitle.isNullOrBlank()) {
             val cleaned = sanitizeText(rawTitle)
@@ -428,7 +517,7 @@ class DocumentService(
         }
 
         val withoutExtension = sanitizedFileName
-            .replace(Regex("(?i)\\.pdf$"), "")
+            .replace(Regex("(?i)\\.(pdf|pptx|docx)$"), "")
             .trim()
         return if (withoutExtension.isEmpty()) {
             DEFAULT_DOCUMENT_TITLE
@@ -437,8 +526,13 @@ class DocumentService(
         }
     }
 
-    private fun sanitizeOriginalFileName(rawName: String?): String {
-        if (rawName.isNullOrBlank()) return DEFAULT_FILE_NAME
+    private fun sanitizeOriginalFileName(
+        rawName: String?,
+        sourceFormat: DocumentSourceFormat = DocumentSourceFormat.PDF
+    ): String {
+        val ext = sourceFormat.extension
+        val defaultName = "document$ext"
+        if (rawName.isNullOrBlank()) return defaultName
         val baseName = rawName
             .substringAfterLast('/')
             .substringAfterLast('\\')
@@ -448,22 +542,22 @@ class DocumentService(
             .trimStart('.')
             .trim()
 
-        if (baseName.isEmpty()) return DEFAULT_FILE_NAME
+        if (baseName.isEmpty()) return defaultName
 
-        val withPdfExtension = if (baseName.lowercase().endsWith(".pdf")) {
+        val withExtension = if (baseName.lowercase().endsWith(ext)) {
             baseName
         } else {
-            "$baseName.pdf"
+            "$baseName$ext"
         }
 
-        val stemWithoutExt = withPdfExtension.dropLast(4).trim()
-        if (stemWithoutExt.isEmpty()) return DEFAULT_FILE_NAME
+        val stemWithoutExt = withExtension.dropLast(ext.length).trim()
+        if (stemWithoutExt.isEmpty()) return defaultName
 
-        return if (withPdfExtension.length <= MAX_FILE_NAME_LENGTH) {
-            withPdfExtension
+        return if (withExtension.length <= MAX_FILE_NAME_LENGTH) {
+            withExtension
         } else {
-            val truncatedStem = stemWithoutExt.take(MAX_FILE_NAME_LENGTH - 4).trimEnd()
-            if (truncatedStem.isEmpty()) DEFAULT_FILE_NAME else "$truncatedStem.pdf"
+            val truncatedStem = stemWithoutExt.take(MAX_FILE_NAME_LENGTH - ext.length).trimEnd()
+            if (truncatedStem.isEmpty()) defaultName else "$truncatedStem$ext"
         }
     }
 

@@ -15,6 +15,35 @@ enum class DocumentStatus {
     }
 }
 
+enum class DocumentSourceFormat(
+    val label: String,
+    val extension: String,
+    val mimeType: String
+) {
+    PDF("PDF", ".pdf", "application/pdf"),
+    PPTX("PPTX", ".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+    DOCX("DOCX", ".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+
+    companion object {
+        fun fromRaw(raw: String?): DocumentSourceFormat =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: PDF
+    }
+}
+
+data class DocumentExtractedPage(
+    val pageNumber: Int,
+    val pageTitle: String?,
+    val content: String
+)
+
+data class DocumentPagesData(
+    val documentId: String,
+    val title: String,
+    val sourceFormat: DocumentSourceFormat,
+    val totalPages: Int,
+    val pages: List<DocumentExtractedPage>
+)
+
 data class DocumentItem(
     val id: String,
     val title: String,
@@ -28,7 +57,12 @@ data class DocumentItem(
     val subjectId: String?,
     val processedAt: String?,
     val createdAt: String,
-    val updatedAt: String
+    val updatedAt: String,
+    val lastReadPage: Int? = null,
+    val maxReadPage: Int = 0,
+    val readingProgressPercent: Int = 0,
+    val lastOpenedAt: String? = null,
+    val sourceFormat: DocumentSourceFormat = DocumentSourceFormat.PDF
 )
 
 data class DocumentStatusSnapshot(

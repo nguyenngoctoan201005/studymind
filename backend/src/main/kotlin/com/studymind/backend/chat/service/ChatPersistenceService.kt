@@ -9,6 +9,7 @@ import com.studymind.backend.chat.dto.ChatMessageResponse
 import com.studymind.backend.chat.entity.ChatMessage
 import com.studymind.backend.chat.entity.MessageSource
 import com.studymind.backend.chat.enums.MessageRole
+import com.studymind.backend.chat.enums.StudyMode
 import com.studymind.backend.chat.mapper.ChatMapper
 import com.studymind.backend.chat.repository.ChatMessageRepository
 import com.studymind.backend.chat.repository.ChatSessionDocumentRepository
@@ -27,6 +28,7 @@ import java.util.UUID
 data class PreparedAskContext(
     val conversationId: UUID,
     val userId: UUID,
+    val studyMode: StudyMode,
     val scopes: List<DocumentSearchScope>,
     val recentHistory: List<ConversationHistoryTurn>
 ) {
@@ -37,6 +39,7 @@ data class PreparedAskContext(
 data class PreparedRegenerateContext(
     val conversationId: UUID,
     val userId: UUID,
+    val studyMode: StudyMode,
     val assistantMessageId: UUID,
     val assistantMessageOrder: Int,
     val userQuestion: String,
@@ -59,7 +62,7 @@ class ChatPersistenceService(
 ) {
     @Transactional(readOnly = true)
     fun prepareAskContext(userId: UUID, conversationId: UUID): PreparedAskContext {
-        chatSessionRepository.findByIdAndUser_Id(conversationId, userId)
+        val session = chatSessionRepository.findByIdAndUser_Id(conversationId, userId)
             ?: throw BusinessException(ErrorCode.CHAT_SESSION_NOT_FOUND)
 
         val activeScopes = loadActiveReadyScopes(conversationId)
@@ -68,6 +71,7 @@ class ChatPersistenceService(
         return PreparedAskContext(
             conversationId = conversationId,
             userId = userId,
+            studyMode = session.studyMode,
             scopes = activeScopes,
             recentHistory = recentHistory
         )
@@ -160,6 +164,7 @@ class ChatPersistenceService(
         return PreparedRegenerateContext(
             conversationId = conversationId,
             userId = userId,
+            studyMode = target.session.studyMode,
             assistantMessageId = requireNotNull(target.id),
             assistantMessageOrder = target.messageOrder,
             userQuestion = precedingUserMsg.content,

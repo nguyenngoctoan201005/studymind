@@ -35,14 +35,19 @@ object DocumentValidation {
         sizeBytes: Long
     ): String? {
         val lowerName = fileName.trim().lowercase(Locale.ROOT)
-        val isPdfMime = mimeType.equals("application/pdf", ignoreCase = true)
-        val hasPdfExtension = lowerName.endsWith(".pdf")
+        val normalizedMime = mimeType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val hasSupportedExt = lowerName.endsWith(".pdf") ||
+            lowerName.endsWith(".pptx") ||
+            lowerName.endsWith(".docx")
+        val hasSupportedMime = normalizedMime == "application/pdf" ||
+            normalizedMime == "application/vnd.openxmlformats-officedocument.presentationml.presentation" ||
+            normalizedMime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
         return when {
-            !hasPdfExtension && !isPdfMime ->
-                "Chỉ hỗ trợ tệp định dạng PDF (.pdf)."
+            !hasSupportedExt && !hasSupportedMime ->
+                "Chỉ hỗ trợ tệp định dạng PDF (.pdf), PowerPoint (.pptx) hoặc Word (.docx)."
             sizeBytes == 0L ->
-                "Tệp PDF được chọn đang trống (0 byte)."
+                "Tệp được chọn đang trống (0 byte)."
             sizeBytes > AppConfig.MAX_PDF_UPLOAD_BYTES ->
                 "Dung lượng tệp vượt quá giới hạn tối đa 20 MB."
             else -> null
@@ -53,7 +58,7 @@ object DocumentValidation {
         val stripped = fileName
             .substringAfterLast('/')
             .substringAfterLast('\\')
-            .replace(Regex("(?i)\\.pdf$"), "")
+            .replace(Regex("(?i)\\.(pdf|pptx|docx)$"), "")
             .trim()
         return stripped.take(MAX_TITLE_LENGTH)
     }

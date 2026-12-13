@@ -3,6 +3,8 @@ package com.example.studymind_frontend.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +17,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +49,7 @@ import com.example.studymind_frontend.ui.theme.StudyMindThemeDefaults
  * - ASSISTANT: left-aligned `surfaceVariant`, MarkdownReader content, CitationChipStrip (or empty-source fallback hint),
  *   Copy button, and Regenerate button ONLY when [canRegenerate] is true (latest ASSISTANT message + READY docs).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Suppress("DEPRECATION")
 @Composable
 fun ChatMessageBubble(
@@ -53,6 +59,10 @@ fun ChatMessageBubble(
     onSourceClick: (MessageSource) -> Unit,
     onRegenerateClick: () -> Unit,
     onCopiedFeedback: (String) -> Unit,
+    onCreateFlashcardClick: (() -> Unit)? = null,
+    isCreatingFlashcard: Boolean = false,
+    onSaveNoteClick: (() -> Unit)? = null,
+    isSavingNote: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val spacing = StudyMindThemeDefaults.spacing
@@ -135,55 +145,105 @@ fun ChatMessageBubble(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Action Row: Copy + Regenerate (latest ASSISTANT only) + modelName
-                Row(
+                // Action Row: Copy + Flashcard + Ghi chú + Regenerate (FlowRow prevents overflow on small screens)
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(message.content))
+                            onCopiedFeedback("Đã sao chép câu trả lời.")
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = "Sao chép",
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Sao chép", style = MaterialTheme.typography.labelMedium)
+                    }
+
+                    if (onCreateFlashcardClick != null && !isRegeneratingThisMessage) {
                         TextButton(
-                            onClick = {
-                                clipboard.setText(AnnotatedString(message.content))
-                                onCopiedFeedback("Đã sao chép câu trả lời.")
-                            },
+                            onClick = onCreateFlashcardClick,
+                            enabled = !isCreatingFlashcard,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            if (isCreatingFlashcard) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Style,
+                                    contentDescription = "Lưu Flashcard",
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isCreatingFlashcard) "Đang tạo..." else "Flashcard",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+
+                    if (onSaveNoteClick != null && !isRegeneratingThisMessage) {
+                        TextButton(
+                            onClick = onSaveNoteClick,
+                            enabled = !isSavingNote,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            if (isSavingNote) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.NoteAdd,
+                                    contentDescription = "Lưu ghi chú",
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isSavingNote) "Đang lưu..." else "Ghi chú",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+
+                    if (canRegenerate && !isRegeneratingThisMessage) {
+                        TextButton(
+                            onClick = onRegenerateClick,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
-                                contentDescription = "Sao chép",
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Tạo lại",
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Sao chép", style = MaterialTheme.typography.labelMedium)
-                        }
-
-                        if (canRegenerate && !isRegeneratingThisMessage) {
-                            TextButton(
-                                onClick = onRegenerateClick,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Tạo lại",
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Tạo lại", style = MaterialTheme.typography.labelMedium)
-                            }
+                            Text("Tạo lại", style = MaterialTheme.typography.labelMedium)
                         }
                     }
+                }
 
-                    if (!message.modelName.isNullOrBlank()) {
-                        Text(
-                            text = message.modelName.substringAfterLast('/'),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 120.dp)
-                        )
-                    }
+                if (!message.modelName.isNullOrBlank()) {
+                    Text(
+                        text = message.modelName.substringAfterLast('/'),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.End)
+                    )
                 }
             }
         }

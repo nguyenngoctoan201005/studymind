@@ -1,5 +1,10 @@
 package com.example.studymind_frontend.feature.account.presentation
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -30,6 +35,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LockReset
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.SettingsBrightness
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +46,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,10 +54,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.studymind_frontend.core.storage.ThemeMode
@@ -74,6 +83,16 @@ fun AccountScreen(
     viewModel: AccountViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.onToggleFlashcardReminder(true)
+        } else {
+            onShowSnackbar("Cần cấp quyền thông báo để nhận nhắc lịch ôn Flashcards.")
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -88,6 +107,21 @@ fun AccountScreen(
         onRetryProfile = viewModel::loadProfile,
         onOpenEditProfile = viewModel::onOpenEditProfile,
         onThemeModeSelected = viewModel::onThemeModeSelected,
+        onToggleFlashcardReminder = { enabled ->
+            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    viewModel.onToggleFlashcardReminder(true)
+                } else {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            } else {
+                viewModel.onToggleFlashcardReminder(enabled)
+            }
+        },
         onNavigateToChangePassword = onNavigateToChangePassword,
         onRequestLogout = viewModel::onRequestLogout
     )
@@ -116,6 +150,7 @@ internal fun AccountContent(
     onRetryProfile: () -> Unit,
     onOpenEditProfile: () -> Unit,
     onThemeModeSelected: (ThemeMode) -> Unit,
+    onToggleFlashcardReminder: (Boolean) -> Unit = {},
     onNavigateToChangePassword: () -> Unit,
     onRequestLogout: () -> Unit,
     modifier: Modifier = Modifier
@@ -156,6 +191,52 @@ internal fun AccountContent(
                         selectedMode = uiState.themeMode,
                         onSelectMode = onThemeModeSelected
                     )
+                }
+
+                // 2b. Study Reminder Preferences (WorkManager daily SM-2 reminder)
+                SettingsSection(title = "Nhắc lịch học tập") {
+                    SettingsCard {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = spacing.lg, vertical = spacing.md),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.NotificationsActive,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(spacing.md))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Nhắc ôn Flashcards hằng ngày",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Tự kiểm tra thẻ SM-2 đến hạn và gửi thông báo nhắc nhẹ",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(spacing.sm))
+                            Switch(
+                                checked = uiState.flashcardReminderEnabled,
+                                onCheckedChange = onToggleFlashcardReminder
+                            )
+                        }
+                    }
                 }
 
                 // 3. Security Section -> S10 Change Password

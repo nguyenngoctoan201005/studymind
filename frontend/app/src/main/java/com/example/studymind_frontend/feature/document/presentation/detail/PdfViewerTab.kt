@@ -27,7 +27,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.BrokenImage
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
@@ -64,6 +67,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.studymind_frontend.ui.components.StateFeedbackView
 import com.example.studymind_frontend.ui.theme.StudyMindThemeDefaults
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
@@ -84,7 +88,12 @@ fun PdfViewerTab(
     pdfState: PdfLoadUiState,
     initialPage: Int?,
     onRetryLoad: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    jumpTrigger: Int = 0,
+    bookmarkedPages: Set<Int> = emptySet(),
+    onPageSettled: (Int) -> Unit = {},
+    onToggleBookmark: (Int) -> Unit = {},
+    onQuickNoteForPage: (Int) -> Unit = {}
 ) {
     val spacing = StudyMindThemeDefaults.spacing
 
@@ -146,6 +155,11 @@ fun PdfViewerTab(
             PdfDocumentCanvas(
                 pdfFile = pdfState.file,
                 initialPage = initialPage,
+                jumpTrigger = jumpTrigger,
+                bookmarkedPages = bookmarkedPages,
+                onPageSettled = onPageSettled,
+                onToggleBookmark = onToggleBookmark,
+                onQuickNoteForPage = onQuickNoteForPage,
                 onRetryLoad = onRetryLoad,
                 modifier = modifier
             )
@@ -157,6 +171,11 @@ fun PdfViewerTab(
 private fun PdfDocumentCanvas(
     pdfFile: File,
     initialPage: Int?,
+    jumpTrigger: Int,
+    bookmarkedPages: Set<Int>,
+    onPageSettled: (Int) -> Unit,
+    onToggleBookmark: (Int) -> Unit,
+    onQuickNoteForPage: (Int) -> Unit,
     onRetryLoad: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -194,8 +213,8 @@ private fun PdfDocumentCanvas(
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var showJumpDialog by remember { mutableStateOf(false) }
 
-    // Scroll to initialPage if changed dynamically (e.g. re-navigated from a Citation)
-    LaunchedEffect(initialPage, totalPages) {
+    // Scroll to initialPage if changed dynamically (e.g. re-navigated from a Citation, Bookmark, or Note)
+    LaunchedEffect(initialPage, jumpTrigger, totalPages) {
         if (initialPage != null && initialPage in 1..totalPages) {
             listState.scrollToItem(initialPage - 1)
         }
@@ -219,6 +238,14 @@ private fun PdfDocumentCanvas(
             }
         }
     }
+
+    // Debounced background reading progress sync (1.5s after stopping scroll)
+    LaunchedEffect(currentPageNumber) {
+        delay(1500L)
+        onPageSettled(currentPageNumber)
+    }
+
+    val isCurrentPageBookmarked = currentPageNumber in bookmarkedPages
 
     BoxWithConstraints(
         modifier = modifier
@@ -267,11 +294,11 @@ private fun PdfDocumentCanvas(
             }
         }
 
-        // Floating Bottom Controls: Page Indicator (Tap to jump) + Zoom (- / 100% / +)
+        // Floating Bottom Controls: Page Indicator (Tap to jump) + Zoom + Bookmark + Quick Note
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = spacing.lg, start = spacing.lg, end = spacing.lg),
+                .padding(bottom = spacing.lg, start = spacing.md, end = spacing.md),
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -280,14 +307,14 @@ private fun PdfDocumentCanvas(
             Row(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 TextButton(
                     onClick = { showJumpDialog = true },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "Trang $currentPageNumber / $totalPages",
+                        text = "$currentPageNumber/$totalPages",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -303,30 +330,61 @@ private fun PdfDocumentCanvas(
                 IconButton(
                     onClick = { zoomScale = (zoomScale - 0.5f).coerceAtLeast(1f) },
                     enabled = zoomScale > 1f,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(34.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Remove,
                         contentDescription = "Thu nhỏ",
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
 
                 Text(
                     text = "${(zoomScale * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 IconButton(
                     onClick = { zoomScale = (zoomScale + 0.5f).coerceAtMost(3f) },
                     enabled = zoomScale < 3f,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(34.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = "Phóng to",
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(18.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant)
+                )
+
+                IconButton(
+                    onClick = { onToggleBookmark(currentPageNumber) },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isCurrentPageBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        contentDescription = if (isCurrentPageBookmarked) "Bỏ đánh dấu trang" else "Đánh dấu trang này",
+                        tint = if (isCurrentPageBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = { onQuickNoteForPage(currentPageNumber) },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.EditNote,
+                        contentDescription = "Ghi chú trang này",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

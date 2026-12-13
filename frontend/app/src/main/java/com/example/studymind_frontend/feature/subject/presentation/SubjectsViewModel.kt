@@ -82,7 +82,10 @@ class SubjectsViewModel @Inject constructor(
                 editorDialog = SubjectEditorDialogState(
                     editingSubjectId = subject.id,
                     name = subject.name,
-                    description = subject.description.orEmpty()
+                    description = subject.description.orEmpty(),
+                    examDate = subject.examDate,
+                    initialExamDate = subject.examDate,
+                    targetWeeklyMinutes = subject.targetWeeklyMinutes
                 )
             )
         }
@@ -111,6 +114,28 @@ class SubjectsViewModel @Inject constructor(
                 editorDialog = state.editorDialog?.copy(
                     description = value,
                     descriptionError = null,
+                    bannerError = null
+                )
+            )
+        }
+    }
+
+    fun onEditorExamDateChange(isoDate: String?) {
+        _uiState.update { state ->
+            state.copy(
+                editorDialog = state.editorDialog?.copy(
+                    examDate = isoDate,
+                    bannerError = null
+                )
+            )
+        }
+    }
+
+    fun onEditorTargetWeeklyMinutesChange(minutes: Int) {
+        _uiState.update { state ->
+            state.copy(
+                editorDialog = state.editorDialog?.copy(
+                    targetWeeklyMinutes = minutes.coerceIn(15, 10080),
                     bannerError = null
                 )
             )
@@ -152,14 +177,20 @@ class SubjectsViewModel @Inject constructor(
             val result = if (dialog.editingSubjectId == null) {
                 subjectRepository.createSubject(
                     name = dialog.name,
-                    description = dialog.description.trim().ifEmpty { null }
+                    description = dialog.description.trim().ifEmpty { null },
+                    examDate = dialog.examDate,
+                    targetWeeklyMinutes = dialog.targetWeeklyMinutes
                 )
             } else {
+                val shouldClearExamDate = dialog.initialExamDate != null && dialog.examDate == null
                 subjectRepository.updateSubject(
                     id = dialog.editingSubjectId,
                     name = dialog.name,
                     // Empty string clears description to null on Backend PATCH
-                    description = dialog.description.trim()
+                    description = dialog.description.trim(),
+                    examDate = dialog.examDate,
+                    clearExamDate = shouldClearExamDate,
+                    targetWeeklyMinutes = dialog.targetWeeklyMinutes
                 )
             }
 

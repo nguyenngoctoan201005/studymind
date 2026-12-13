@@ -9,6 +9,7 @@ import com.studymind.backend.chat.dto.UpdateConversationDocumentsRequest
 import com.studymind.backend.chat.entity.ChatSession
 import com.studymind.backend.chat.entity.ChatSessionDocument
 import com.studymind.backend.chat.entity.ChatSessionDocumentId
+import com.studymind.backend.chat.enums.StudyMode
 import com.studymind.backend.chat.mapper.ChatMapper
 import com.studymind.backend.chat.repository.ChatMessageRepository
 import com.studymind.backend.chat.repository.ChatSessionDocumentRepository
@@ -53,7 +54,8 @@ class ChatSessionService(
         val session = chatSessionRepository.saveAndFlush(
             ChatSession(
                 user = userRepository.getReferenceById(userId),
-                title = resolvedTitle
+                title = resolvedTitle,
+                studyMode = request.studyMode ?: StudyMode.QA
             )
         )
         val sessionId = requireNotNull(session.id) { "Saved ChatSession ID must not be null" }
@@ -212,23 +214,38 @@ class ChatSessionService(
         val session = chatSessionRepository.findByIdAndUser_Id(conversationId, userId)
             ?: throw BusinessException(ErrorCode.CHAT_SESSION_NOT_FOUND)
 
-        val cleanedTitle = sanitizeText(request.title.orEmpty())
-        if (cleanedTitle.isEmpty()) {
+        if (request.title == null && request.studyMode == null) {
             throw BusinessException(
                 errorCode = ErrorCode.VALIDATION_ERROR,
                 message = "Validation failed",
-                fieldErrors = mapOf("title" to "Title must not be blank")
-            )
-        }
-        if (cleanedTitle.length > MAX_TITLE_LENGTH) {
-            throw BusinessException(
-                errorCode = ErrorCode.VALIDATION_ERROR,
-                message = "Validation failed",
-                fieldErrors = mapOf("title" to "Title must not exceed $MAX_TITLE_LENGTH characters")
+                fieldErrors = mapOf("title" to "Title or studyMode must be provided")
             )
         }
 
-        session.title = cleanedTitle
+        if (request.title != null) {
+            val cleanedTitle = sanitizeText(request.title)
+            if (cleanedTitle.isEmpty()) {
+                throw BusinessException(
+                    errorCode = ErrorCode.VALIDATION_ERROR,
+                    message = "Validation failed",
+                    fieldErrors = mapOf("title" to "Title must not be blank")
+                )
+            }
+            if (cleanedTitle.length > MAX_TITLE_LENGTH) {
+                throw BusinessException(
+                    errorCode = ErrorCode.VALIDATION_ERROR,
+                    message = "Validation failed",
+                    fieldErrors = mapOf("title" to "Title must not exceed $MAX_TITLE_LENGTH characters")
+                )
+            }
+            session.title = cleanedTitle
+        }
+
+        if (request.studyMode != null) {
+            session.studyMode = request.studyMode
+        }
+
+        session.updatedAt = Instant.now()
         val saved = chatSessionRepository.saveAndFlush(session)
 
         val linkedDocuments = chatSessionDocumentRepository

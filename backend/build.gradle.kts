@@ -51,8 +51,9 @@ dependencies {
     // Spring AI - Qdrant
     implementation("org.springframework.ai:spring-ai-starter-vector-store-qdrant")
 
-    // PDF Processing (Apache PDFBox)
+    // PDF & Office Document Processing (Apache PDFBox + Apache POI)
     implementation("org.apache.pdfbox:pdfbox:3.0.8")
+    implementation("org.apache.poi:poi-ooxml:5.4.1")
 
     // OpenAPI / Swagger UI (Spring Boot 4 compatible)
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")

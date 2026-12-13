@@ -18,6 +18,7 @@ import com.example.studymind_frontend.feature.chat.domain.model.ConversationDocu
 import com.example.studymind_frontend.feature.chat.domain.model.ConversationSortOption
 import com.example.studymind_frontend.feature.chat.domain.model.MessageRole
 import com.example.studymind_frontend.feature.chat.domain.model.MessageSource
+import com.example.studymind_frontend.feature.chat.domain.model.StudyMode
 import com.example.studymind_frontend.feature.document.domain.model.DocumentStatus
 import kotlinx.serialization.json.Json
 
@@ -83,6 +84,7 @@ internal fun ChatSessionResponseDto.toDomain(): Conversation {
     return Conversation(
         id = id,
         title = title,
+        studyMode = StudyMode.fromRaw(studyMode),
         documents = resolvedDocs,
         messageCount = messageCount,
         createdAt = createdAt,

@@ -130,6 +130,12 @@ interface DocumentRepository :
         status: DocumentStatus
     ): List<Document>
 
+    fun findAllByUser_IdAndSubject_IdAndStatusOrderByCreatedAtDesc(
+        userId: UUID,
+        subjectId: UUID,
+        status: DocumentStatus
+    ): List<Document>
+
     fun existsByIdAndUser_Id(
         id: UUID,
         userId: UUID
@@ -293,6 +299,19 @@ interface DocumentRepository :
     )
     fun findAllWithUserByStatus(
         @Param("status") status: DocumentStatus
+    ): List<Document>
+
+    @Query(
+        """
+        SELECT d
+        FROM Document d
+        LEFT JOIN FETCH d.subject
+        WHERE d.user.id = :userId
+        ORDER BY d.updatedAt DESC
+        """
+    )
+    fun findAllWithSubjectByUserId(
+        @Param("userId") userId: UUID
     ): List<Document>
 
 }

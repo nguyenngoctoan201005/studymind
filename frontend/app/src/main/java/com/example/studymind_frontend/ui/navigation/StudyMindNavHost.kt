@@ -36,6 +36,12 @@ import com.example.studymind_frontend.feature.chat.presentation.conversations.Co
 import com.example.studymind_frontend.feature.chat.presentation.room.ChatRoomScreen
 import com.example.studymind_frontend.feature.document.presentation.detail.DocumentDetailScreen
 import com.example.studymind_frontend.feature.document.presentation.library.LibraryScreen
+import com.example.studymind_frontend.feature.flashcard.presentation.FlashcardDeckDetailScreen
+import com.example.studymind_frontend.feature.flashcard.presentation.FlashcardReviewScreen
+import com.example.studymind_frontend.feature.note.presentation.NotesScreen
+import com.example.studymind_frontend.feature.practice.presentation.PracticeHubScreen
+import com.example.studymind_frontend.feature.quiz.presentation.QuizPlayerScreen
+import com.example.studymind_frontend.feature.quiz.presentation.QuizResultScreen
 import com.example.studymind_frontend.feature.subject.presentation.SubjectsScreen
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
@@ -222,6 +228,11 @@ fun StudyMindNavHost(
                                 launchSingleTop = true
                             }
                         },
+                        onOpenNotes = {
+                            navController.navigate(StudyMindRoute.Notes) {
+                                launchSingleTop = true
+                            }
+                        },
                         onOpenDocumentDetail = { documentId ->
                             navController.navigate(
                                 StudyMindRoute.DocumentDetail(
@@ -237,6 +248,16 @@ fun StudyMindNavHost(
                                 launchSingleTop = true
                             }
                         },
+                        onOpenQuizPlayer = { quizId ->
+                            navController.navigate(StudyMindRoute.QuizPlayer(quizId)) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenFlashcardDeck = { deckId ->
+                            navController.navigate(StudyMindRoute.FlashcardDeckDetail(deckId)) {
+                                launchSingleTop = true
+                            }
+                        },
                         onShowSnackbar = { message, actionLabel, onAction ->
                             coroutineScope.launch {
                                 val res = snackbarHostState.showSnackbar(
@@ -247,6 +268,180 @@ fun StudyMindNavHost(
                                 if (res == SnackbarResult.ActionPerformed) {
                                     onAction?.invoke()
                                 }
+                            }
+                        }
+                    )
+                }
+
+                // Active Learning Tab 2: Practice Hub (Flashcards SM-2 & AI Quiz)
+                composable<StudyMindRoute.PracticeHub> {
+                    PracticeHubScreen(
+                        onOpenDueReview = {
+                            navController.navigate(StudyMindRoute.FlashcardReview()) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenDeckDetail = { deckId ->
+                            navController.navigate(StudyMindRoute.FlashcardDeckDetail(deckId)) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenQuizPlayer = { quizId ->
+                            navController.navigate(StudyMindRoute.QuizPlayer(quizId)) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenNotes = {
+                            navController.navigate(StudyMindRoute.Notes) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenDocumentAtPage = { documentId, pageNumber ->
+                            navController.navigate(
+                                StudyMindRoute.DocumentDetail(
+                                    documentId = documentId,
+                                    initialTab = DocumentDetailTab.PDF,
+                                    initialPage = pageNumber
+                                )
+                            ) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenSubjects = {
+                            navController.navigate(StudyMindRoute.Subjects) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onShowSnackbar = { message ->
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(message)
+                            }
+                        }
+                    )
+                }
+
+                // Quiz Player
+                composable<StudyMindRoute.QuizPlayer> {
+                    QuizPlayerScreen(
+                        onNavigateBack = { navController.popBackStack() },
+                        onNavigateToResult = { attemptId ->
+                            navController.navigate(StudyMindRoute.QuizResult(attemptId)) {
+                                popUpTo<StudyMindRoute.QuizPlayer> { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenDocumentAtPage = { documentId, pageNumber ->
+                            navController.navigate(
+                                StudyMindRoute.DocumentDetail(
+                                    documentId = documentId,
+                                    initialTab = DocumentDetailTab.PDF,
+                                    initialPage = pageNumber
+                                )
+                            ) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onShowSnackbar = { message ->
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(message)
+                            }
+                        }
+                    )
+                }
+
+                // Quiz Result (with jump back to exact PDF source page)
+                composable<StudyMindRoute.QuizResult> {
+                    QuizResultScreen(
+                        onNavigateBack = { navController.popBackStack() },
+                        onRetakeQuiz = { quizId ->
+                            navController.navigate(StudyMindRoute.QuizPlayer(quizId)) {
+                                popUpTo<StudyMindRoute.QuizResult> { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenDocumentAtPage = { documentId, pageNumber ->
+                            navController.navigate(
+                                StudyMindRoute.DocumentDetail(
+                                    documentId = documentId,
+                                    initialTab = DocumentDetailTab.PDF,
+                                    initialPage = pageNumber
+                                )
+                            ) {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+
+                // Flashcard Deck Detail
+                composable<StudyMindRoute.FlashcardDeckDetail> {
+                    FlashcardDeckDetailScreen(
+                        onNavigateBack = { navController.popBackStack() },
+                        onStartReview = { deckId ->
+                            navController.navigate(StudyMindRoute.FlashcardReview(deckId = deckId)) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenDocumentAtPage = { documentId, pageNumber ->
+                            navController.navigate(
+                                StudyMindRoute.DocumentDetail(
+                                    documentId = documentId,
+                                    initialTab = DocumentDetailTab.PDF,
+                                    initialPage = pageNumber
+                                )
+                            ) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onShowSnackbar = { message ->
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(message)
+                            }
+                        }
+                    )
+                }
+
+                // Flashcard SM-2 Review
+                composable<StudyMindRoute.FlashcardReview> {
+                    FlashcardReviewScreen(
+                        onNavigateBack = { navController.popBackStack() },
+                        onOpenDocumentAtPage = { documentId, pageNumber ->
+                            navController.navigate(
+                                StudyMindRoute.DocumentDetail(
+                                    documentId = documentId,
+                                    initialTab = DocumentDetailTab.PDF,
+                                    initialPage = pageNumber
+                                )
+                            ) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onShowSnackbar = { message ->
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(message)
+                            }
+                        }
+                    )
+                }
+
+                // Global Study Notebook
+                composable<StudyMindRoute.Notes> {
+                    NotesScreen(
+                        onNavigateBack = { navController.popBackStack() },
+                        onOpenDocumentPage = { documentId, pageNumber ->
+                            navController.navigate(
+                                StudyMindRoute.DocumentDetail(
+                                    documentId = documentId,
+                                    initialTab = DocumentDetailTab.PDF,
+                                    initialPage = pageNumber
+                                )
+                            ) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onShowSnackbar = { message ->
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(message)
                             }
                         }
                     )
@@ -267,6 +462,16 @@ fun StudyMindNavHost(
                                 ?.savedStateHandle
                                 ?.set(RESULT_SUBJECTS_CHANGED, true)
                         },
+                        onOpenQuizPlayer = { quizId ->
+                            navController.navigate(StudyMindRoute.QuizPlayer(quizId)) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenFlashcardDeck = { deckId ->
+                            navController.navigate(StudyMindRoute.FlashcardDeckDetail(deckId)) {
+                                launchSingleTop = true
+                            }
+                        },
                         onShowSnackbar = { message ->
                             coroutineScope.launch {
                                 snackbarHostState.showSnackbar(message)
@@ -286,6 +491,16 @@ fun StudyMindNavHost(
                         },
                         onOpenChatRoom = { conversationId ->
                             navController.navigate(StudyMindRoute.ChatRoom(conversationId)) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenQuizPlayer = { quizId ->
+                            navController.navigate(StudyMindRoute.QuizPlayer(quizId)) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenFlashcardDeck = { deckId ->
+                            navController.navigate(StudyMindRoute.FlashcardDeckDetail(deckId)) {
                                 launchSingleTop = true
                             }
                         },
@@ -378,6 +593,7 @@ fun StudyMindNavHost(
 
 private fun clearSavedMainTabBackStacks(navController: NavHostController) {
     runCatching { navController.clearBackStack<StudyMindRoute.Library>() }
+    runCatching { navController.clearBackStack<StudyMindRoute.PracticeHub>() }
     runCatching { navController.clearBackStack<StudyMindRoute.Conversations>() }
     runCatching { navController.clearBackStack<StudyMindRoute.Account>() }
 }

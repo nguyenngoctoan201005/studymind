@@ -10,8 +10,10 @@ import com.example.studymind_frontend.core.common.AppResult
 import com.example.studymind_frontend.core.common.UiErrorMapper
 import com.example.studymind_frontend.core.config.AppConfig
 import com.example.studymind_frontend.feature.chat.domain.model.ChatMessage
+import com.example.studymind_frontend.feature.chat.domain.model.ChatStreamEvent
 import com.example.studymind_frontend.feature.chat.domain.model.MessageRole
 import com.example.studymind_frontend.feature.chat.domain.model.MessageSource
+import com.example.studymind_frontend.feature.chat.domain.model.StudyMode
 import com.example.studymind_frontend.feature.chat.domain.repository.ChatRepository
 import com.example.studymind_frontend.feature.chat.domain.validation.ChatValidation
 import com.example.studymind_frontend.feature.chat.presentation.components.RenameConversationDialogState
@@ -19,6 +21,8 @@ import com.example.studymind_frontend.feature.document.domain.model.DocumentQuer
 import com.example.studymind_frontend.feature.document.domain.model.DocumentStatus
 import com.example.studymind_frontend.feature.document.domain.model.SubjectFilter
 import com.example.studymind_frontend.feature.document.domain.repository.DocumentRepository
+import com.example.studymind_frontend.feature.flashcard.domain.repository.FlashcardRepository
+import com.example.studymind_frontend.feature.note.domain.repository.NoteRepository
 import com.example.studymind_frontend.feature.subject.domain.repository.SubjectRepository
 import com.example.studymind_frontend.ui.navigation.StudyMindRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -41,7 +45,9 @@ class ChatRoomViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val chatRepository: ChatRepository,
     private val documentRepository: DocumentRepository,
-    private val subjectRepository: SubjectRepository
+    private val subjectRepository: SubjectRepository,
+    private val flashcardRepository: FlashcardRepository,
+    private val noteRepository: NoteRepository
 ) : ViewModel() {
 
     private val conversationId: String = runCatching {
@@ -57,6 +63,9 @@ class ChatRoomViewModel @Inject constructor(
     val events: Flow<ChatRoomEvent> = _events.receiveAsFlow()
 
     private var scopeSearchJob: Job? = null
+    private var activeStreamJob: Job? = null
+    private var pendingStreamOptimisticId: String? = null
+    private var pendingStreamQuestion: String? = null
 
     init {
         loadInitial()
@@ -182,68 +191,145 @@ class ChatRoomViewModel @Inject constructor(
             isOptimistic = true
         )
 
-        viewModelScope.launch {
+        pendingStreamOptimisticId = optimisticId
+        pendingStreamQuestion = question
+
+        activeStreamJob?.cancel()
+        activeStreamJob = viewModelScope.launch {
             _uiState.update { current ->
                 current.copy(
                     composerText = "",
                     isSending = true,
+                    streamingStatusMessage = "Đang tìm đoạn tài liệu liên quan...",
+                    streamingText = "",
+                    streamingSources = emptyList(),
                     inlineBannerError = null,
                     isIndeterminateTimeoutBanner = false,
                     messages = listOf(optimisticUserMsg) + current.messages
                 )
             }
 
-            when (val result = chatRepository.sendMessage(conversationId, question)) {
-                is AppResult.Success -> {
-                    val assistantMsg = result.data
-                    val finalizedUserMsg = optimisticUserMsg.copy(
-                        id = "user_order_${(assistantMsg.messageOrder - 1).coerceAtLeast(1)}",
-                        messageOrder = (assistantMsg.messageOrder - 1).coerceAtLeast(1),
-                        isOptimistic = false
-                    )
-                    _uiState.update { current ->
-                        val withoutOptimistic = current.messages.filterNot { it.id == optimisticId }
-                        val updated = mergeNewestFirst(
-                            listOf(assistantMsg, finalizedUserMsg),
-                            withoutOptimistic
-                        )
-                        current.copy(
-                            isSending = false,
-                            messages = updated,
-                            conversation = current.conversation?.copy(
-                                messageCount = current.conversation.messageCount + 2
-                            )
-                        )
-                    }
-                    _events.send(ChatRoomEvent.NotifyConversationsChanged)
-                }
+            val accumulated = StringBuilder()
+            var lastUiFlushMs = 0L
 
-                is AppResult.Error -> {
-                    val error = result.error
-                    if (error is AppError.Timeout && error.isIndeterminateState) {
-                        reconcileAfterSendTimeout(
-                            optimisticId = optimisticId,
-                            submittedQuestion = question,
-                            previousMaxOrder = previousMaxOrder
+            chatRepository.sendMessageStream(conversationId, question).collect { event ->
+                when (event) {
+                    is ChatStreamEvent.Status -> {
+                        _uiState.update { it.copy(streamingStatusMessage = event.message) }
+                    }
+
+                    is ChatStreamEvent.Sources -> {
+                        _uiState.update { it.copy(streamingSources = event.sources) }
+                    }
+
+                    is ChatStreamEvent.Delta -> {
+                        accumulated.append(event.text)
+                        val now = System.currentTimeMillis()
+                        if (lastUiFlushMs == 0L || now - lastUiFlushMs >= STREAM_UI_THROTTLE_MS) {
+                            lastUiFlushMs = now
+                            val snapshot = accumulated.toString()
+                            _uiState.update {
+                                it.copy(
+                                    streamingText = snapshot,
+                                    streamingStatusMessage = null
+                                )
+                            }
+                        }
+                    }
+
+                    is ChatStreamEvent.Done -> {
+                        pendingStreamOptimisticId = null
+                        pendingStreamQuestion = null
+                        val assistantMsg = event.message
+                        val finalizedUserMsg = optimisticUserMsg.copy(
+                            id = "user_order_${(assistantMsg.messageOrder - 1).coerceAtLeast(1)}",
+                            messageOrder = (assistantMsg.messageOrder - 1).coerceAtLeast(1),
+                            isOptimistic = false
                         )
-                    } else {
-                        // Preserve user's typed question on failure
                         _uiState.update { current ->
+                            val withoutOptimistic = current.messages.filterNot { it.id == optimisticId }
+                            val updated = mergeNewestFirst(
+                                listOf(assistantMsg, finalizedUserMsg),
+                                withoutOptimistic
+                            )
                             current.copy(
                                 isSending = false,
-                                composerText = question,
-                                messages = current.messages.filterNot { it.id == optimisticId },
-                                inlineBannerError = UiErrorMapper.map(error).message,
-                                isIndeterminateTimeoutBanner = false
+                                streamingStatusMessage = null,
+                                streamingText = "",
+                                streamingSources = emptyList(),
+                                messages = updated,
+                                conversation = current.conversation?.copy(
+                                    messageCount = current.conversation.messageCount + 2
+                                )
                             )
                         }
-                        val apiError = error as? AppError.Api
-                        if (apiError?.errorCode == ApiErrorCode.CONVERSATION_DOCUMENT_UNAVAILABLE) {
-                            refreshConversationMetadata()
+                        _events.send(ChatRoomEvent.NotifyConversationsChanged)
+                    }
+
+                    is ChatStreamEvent.Error -> {
+                        pendingStreamOptimisticId = null
+                        pendingStreamQuestion = null
+                        val error = event.error
+                        if (error is AppError.Timeout && error.isIndeterminateState) {
+                            _uiState.update {
+                                it.copy(
+                                    streamingStatusMessage = null,
+                                    streamingText = "",
+                                    streamingSources = emptyList()
+                                )
+                            }
+                            reconcileAfterSendTimeout(
+                                optimisticId = optimisticId,
+                                submittedQuestion = question,
+                                previousMaxOrder = previousMaxOrder
+                            )
+                        } else {
+                            // Preserve user's typed question on failure
+                            _uiState.update { current ->
+                                current.copy(
+                                    isSending = false,
+                                    streamingStatusMessage = null,
+                                    streamingText = "",
+                                    streamingSources = emptyList(),
+                                    composerText = question,
+                                    messages = current.messages.filterNot { it.id == optimisticId },
+                                    inlineBannerError = UiErrorMapper.map(error).message,
+                                    isIndeterminateTimeoutBanner = false
+                                )
+                            }
+                            val apiError = error as? AppError.Api
+                            if (apiError?.errorCode == ApiErrorCode.CONVERSATION_DOCUMENT_UNAVAILABLE) {
+                                refreshConversationMetadata()
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+
+    fun onCancelStreaming() {
+        val job = activeStreamJob ?: return
+        if (!job.isActive) return
+        job.cancel()
+        activeStreamJob = null
+        val optId = pendingStreamOptimisticId
+        val restoreQuestion = pendingStreamQuestion
+        pendingStreamOptimisticId = null
+        pendingStreamQuestion = null
+
+        _uiState.update { current ->
+            current.copy(
+                isSending = false,
+                streamingStatusMessage = null,
+                streamingText = "",
+                streamingSources = emptyList(),
+                composerText = restoreQuestion ?: current.composerText,
+                messages = if (optId != null) current.messages.filterNot { it.id == optId } else current.messages
+            )
+        }
+        viewModelScope.launch {
+            _events.send(ChatRoomEvent.ShowMessage("Đã dừng tạo câu trả lời."))
         }
     }
 
@@ -563,6 +649,83 @@ class ChatRoomViewModel @Inject constructor(
         _uiState.update { it.copy(previewingSource = null) }
     }
 
+    // --- StudyMode Switcher & Create Flashcard from Message ---
+
+    fun onOpenStudyModeSheet() {
+        if (_uiState.value.isGenerating) return
+        _uiState.update { it.copy(showStudyModeSheet = true) }
+    }
+
+    fun onDismissStudyModeSheet() {
+        if (_uiState.value.isUpdatingStudyMode) return
+        _uiState.update { it.copy(showStudyModeSheet = false) }
+    }
+
+    fun onSelectStudyMode(mode: StudyMode) {
+        val current = _uiState.value.conversation ?: return
+        if (current.studyMode == mode) {
+            _uiState.update { it.copy(showStudyModeSheet = false) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isUpdatingStudyMode = true) }
+            when (val res = chatRepository.updateStudyMode(conversationId, mode)) {
+                is AppResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            conversation = res.data,
+                            isUpdatingStudyMode = false,
+                            showStudyModeSheet = false
+                        )
+                    }
+                    _events.send(ChatRoomEvent.NotifyConversationsChanged)
+                    _events.send(ChatRoomEvent.ShowMessage("Đã chuyển sang chế độ ${mode.label}."))
+                }
+                is AppResult.Error -> {
+                    _uiState.update { it.copy(isUpdatingStudyMode = false, showStudyModeSheet = false) }
+                    _events.send(ChatRoomEvent.ShowMessage(UiErrorMapper.map(res.error).message))
+                }
+            }
+        }
+    }
+
+    fun onCreateFlashcardFromMessage(message: ChatMessage) {
+        if (_uiState.value.creatingFlashcardMessageId != null || message.isOptimistic) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(creatingFlashcardMessageId = message.id) }
+            when (val res = flashcardRepository.createFromMessage(message.id)) {
+                is AppResult.Success -> {
+                    _uiState.update { it.copy(creatingFlashcardMessageId = null) }
+                    val count = res.data.createdCards.size
+                    _events.send(
+                        ChatRoomEvent.ShowMessage("Đã tạo $count thẻ Flashcard vào bộ \"${res.data.deckTitle}\".")
+                    )
+                }
+                is AppResult.Error -> {
+                    _uiState.update { it.copy(creatingFlashcardMessageId = null) }
+                    _events.send(ChatRoomEvent.ShowMessage(UiErrorMapper.map(res.error).message))
+                }
+            }
+        }
+    }
+
+    fun onSaveNoteFromMessage(message: ChatMessage) {
+        if (_uiState.value.savingNoteMessageId != null || message.isOptimistic) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(savingNoteMessageId = message.id) }
+            when (val res = noteRepository.createNoteFromMessage(message.id)) {
+                is AppResult.Success -> {
+                    _uiState.update { it.copy(savingNoteMessageId = null) }
+                    _events.send(ChatRoomEvent.ShowMessage("Đã lưu câu trả lời vào Sổ tay ghi chú."))
+                }
+                is AppResult.Error -> {
+                    _uiState.update { it.copy(savingNoteMessageId = null) }
+                    _events.send(ChatRoomEvent.ShowMessage(UiErrorMapper.map(res.error).message))
+                }
+            }
+        }
+    }
+
     // --- DG06: Rename Conversation ---
 
     fun onOpenRenameDialog() {
@@ -670,5 +833,6 @@ class ChatRoomViewModel @Inject constructor(
 
     companion object {
         private const val PAGE_SIZE = 20
+        private const val STREAM_UI_THROTTLE_MS = 45L
     }
 }

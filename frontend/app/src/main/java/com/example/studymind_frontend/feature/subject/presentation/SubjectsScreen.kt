@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,13 +27,17 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Quiz
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +64,10 @@ import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import com.example.studymind_frontend.core.storage.ThemeMode
+import com.example.studymind_frontend.feature.flashcard.presentation.GenerateFlashcardsBottomSheet
+import com.example.studymind_frontend.feature.practice.presentation.DocumentStudyActionEvent
+import com.example.studymind_frontend.feature.practice.presentation.DocumentStudyActionsViewModel
+import com.example.studymind_frontend.feature.quiz.presentation.GenerateQuizBottomSheet
 import com.example.studymind_frontend.feature.subject.domain.model.Subject
 import com.example.studymind_frontend.feature.subject.domain.model.SubjectSortOption
 import com.example.studymind_frontend.ui.components.ShimmerListPlaceholder
@@ -77,12 +87,17 @@ fun SubjectsScreen(
     onNavigateBack: () -> Unit,
     onSelectSubjectForFilter: (subjectId: String) -> Unit,
     onSubjectsChanged: () -> Unit,
+    onOpenQuizPlayer: (quizId: String) -> Unit = {},
+    onOpenFlashcardDeck: (deckId: String) -> Unit = {},
     onShowSnackbar: (String) -> Unit,
-    viewModel: SubjectsViewModel = hiltViewModel()
+    viewModel: SubjectsViewModel = hiltViewModel(),
+    studyActionsViewModel: DocumentStudyActionsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val studyActionsState by studyActionsViewModel.uiState.collectAsStateWithLifecycle()
     val pagingItems = viewModel.pagedSubjects.collectAsLazyPagingItems()
     var showSortMenu by remember { mutableStateOf(false) }
+    var activeStudySubject by remember { mutableStateOf<Subject?>(null) }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -90,6 +105,22 @@ fun SubjectsScreen(
                 is SubjectsEvent.ShowMessage -> onShowSnackbar(event.message)
                 SubjectsEvent.RefreshList -> pagingItems.refresh()
                 SubjectsEvent.NotifySubjectsChanged -> onSubjectsChanged()
+            }
+        }
+    }
+
+    LaunchedEffect(studyActionsViewModel) {
+        studyActionsViewModel.events.collect { event ->
+            when (event) {
+                is DocumentStudyActionEvent.QuizCreated -> {
+                    activeStudySubject = null
+                    onOpenQuizPlayer(event.quizId)
+                }
+                is DocumentStudyActionEvent.DeckCreated -> {
+                    activeStudySubject = null
+                    onOpenFlashcardDeck(event.deckId)
+                }
+                is DocumentStudyActionEvent.ShowMessage -> onShowSnackbar(event.message)
             }
         }
     }
@@ -178,6 +209,14 @@ fun SubjectsScreen(
                     onSubjectClick = { onSelectSubjectForFilter(it.id) },
                     onEditClick = viewModel::onOpenEditDialog,
                     onDeleteClick = viewModel::onRequestDeleteSubject,
+                    onGenerateQuizClick = { subject ->
+                        activeStudySubject = subject
+                        studyActionsViewModel.openQuizSheet()
+                    },
+                    onGenerateFlashcardsClick = { subject ->
+                        activeStudySubject = subject
+                        studyActionsViewModel.openFlashcardsSheet()
+                    },
                     onCreateClick = viewModel::onOpenCreateDialog,
                     onClearSearch = { viewModel.onSearchQueryChange("") }
                 )
@@ -191,6 +230,8 @@ fun SubjectsScreen(
             state = dialogState,
             onNameChange = viewModel::onEditorNameChange,
             onDescriptionChange = viewModel::onEditorDescriptionChange,
+            onExamDateChange = viewModel::onEditorExamDateChange,
+            onTargetWeeklyMinutesChange = viewModel::onEditorTargetWeeklyMinutesChange,
             onConfirm = viewModel::onSubmitEditorDialog,
             onDismiss = viewModel::onDismissEditorDialog
         )
@@ -205,6 +246,50 @@ fun SubjectsScreen(
             onDismiss = viewModel::onDismissDeleteDialog
         )
     }
+
+    // Subject-level AI Quiz Generator Sheet
+    val studySubject = activeStudySubject
+    if (studyActionsState.showGenerateQuizSheet && studySubject != null) {
+        GenerateQuizBottomSheet(
+            documentTitle = "Môn: ${studySubject.name}",
+            totalPages = null,
+            isGenerating = studyActionsState.isGeneratingQuiz,
+            errorMessage = studyActionsState.quizError,
+            showPageRange = false,
+            onConfirm = { count, diff, _, _ ->
+                studyActionsViewModel.generateQuiz(
+                    subjectId = studySubject.id,
+                    questionCount = count,
+                    difficulty = diff
+                )
+            },
+            onDismiss = {
+                studyActionsViewModel.dismissQuizSheet()
+                activeStudySubject = null
+            }
+        )
+    }
+
+    // Subject-level AI Flashcards Generator Sheet
+    if (studyActionsState.showGenerateFlashcardsSheet && studySubject != null) {
+        GenerateFlashcardsBottomSheet(
+            documentTitle = "Môn: ${studySubject.name}",
+            totalPages = null,
+            isGenerating = studyActionsState.isGeneratingFlashcards,
+            errorMessage = studyActionsState.flashcardsError,
+            showPageRange = false,
+            onConfirm = { count, _, _ ->
+                studyActionsViewModel.generateFlashcards(
+                    subjectId = studySubject.id,
+                    cardCount = count
+                )
+            },
+            onDismiss = {
+                studyActionsViewModel.dismissFlashcardsSheet()
+                activeStudySubject = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -214,6 +299,8 @@ private fun SubjectsListBody(
     onSubjectClick: (Subject) -> Unit,
     onEditClick: (Subject) -> Unit,
     onDeleteClick: (Subject) -> Unit,
+    onGenerateQuizClick: (Subject) -> Unit,
+    onGenerateFlashcardsClick: (Subject) -> Unit,
     onCreateClick: () -> Unit,
     onClearSearch: () -> Unit
 ) {
@@ -279,7 +366,9 @@ private fun SubjectsListBody(
                             subject = subject,
                             onClick = { onSubjectClick(subject) },
                             onEditClick = { onEditClick(subject) },
-                            onDeleteClick = { onDeleteClick(subject) }
+                            onDeleteClick = { onDeleteClick(subject) },
+                            onGenerateQuizClick = { onGenerateQuizClick(subject) },
+                            onGenerateFlashcardsClick = { onGenerateFlashcardsClick(subject) }
                         )
                     }
                 }
@@ -324,12 +413,15 @@ private fun SubjectsListBody(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SubjectCard(
     subject: Subject,
     onClick: () -> Unit,
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit,
+    onGenerateQuizClick: () -> Unit = {},
+    onGenerateFlashcardsClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val spacing = StudyMindThemeDefaults.spacing
@@ -384,16 +476,64 @@ internal fun SubjectCard(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = accentColor.container
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = "${subject.documentCount} tài liệu",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = accentColor.accent,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = accentColor.container
+                        ) {
+                            Text(
+                                text = "${subject.documentCount} tài liệu",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = accentColor.accent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+
+                        val daysUntil = subject.daysUntilExam
+                        if (daysUntil != null && subject.examDate != null) {
+                            val isUrgent = daysUntil in 0..7
+                            val isPast = daysUntil < 0
+                            val badgeBg = when {
+                                isUrgent -> MaterialTheme.colorScheme.errorContainer
+                                isPast -> MaterialTheme.colorScheme.surfaceVariant
+                                else -> MaterialTheme.colorScheme.tertiaryContainer
+                            }
+                            val badgeFg = when {
+                                isUrgent -> MaterialTheme.colorScheme.onErrorContainer
+                                isPast -> MaterialTheme.colorScheme.onSurfaceVariant
+                                else -> MaterialTheme.colorScheme.onTertiaryContainer
+                            }
+                            val label = when {
+                                daysUntil > 0L -> "Còn $daysUntil ngày thi"
+                                daysUntil == 0L -> "Thi hôm nay"
+                                else -> "Đã thi ${-daysUntil} ngày trước"
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = badgeBg
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Event,
+                                        contentDescription = null,
+                                        tint = badgeFg,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = badgeFg
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -409,6 +549,25 @@ internal fun SubjectCard(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false }
                     ) {
+                        DropdownMenuItem(
+                            text = { Text("Tạo bài Quiz AI theo môn") },
+                            leadingIcon = { Icon(Icons.Rounded.Quiz, contentDescription = null) },
+                            enabled = subject.documentCount > 0,
+                            onClick = {
+                                showMenu = false
+                                onGenerateQuizClick()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Tạo Flashcards AI theo môn") },
+                            leadingIcon = { Icon(Icons.Rounded.Style, contentDescription = null) },
+                            enabled = subject.documentCount > 0,
+                            onClick = {
+                                showMenu = false
+                                onGenerateFlashcardsClick()
+                            }
+                        )
+                        HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text("Sửa môn học") },
                             leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },

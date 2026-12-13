@@ -14,7 +14,8 @@ import java.io.IOException
 
 data class ExtractedPage(
     val pageNumber: Int,
-    val text: String
+    val text: String,
+    val pageTitle: String? = null
 )
 
 data class PdfExtractionResult(

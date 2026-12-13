@@ -20,10 +20,24 @@ class DocumentAndSubjectValidationTest {
                 sizeBytes = 1024L
             )
         )
-        assertNotNull(
+        assertNull(
             DocumentValidation.validatePdfSelection(
                 fileName = "notes.docx",
                 mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                sizeBytes = 1024L
+            )
+        )
+        assertNull(
+            DocumentValidation.validatePdfSelection(
+                fileName = "slides.pptx",
+                mimeType = "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                sizeBytes = 1024L
+            )
+        )
+        assertNotNull(
+            DocumentValidation.validatePdfSelection(
+                fileName = "image.png",
+                mimeType = "image/png",
                 sizeBytes = 1024L
             )
         )

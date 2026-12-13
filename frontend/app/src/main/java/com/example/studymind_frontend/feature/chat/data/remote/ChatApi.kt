@@ -2,15 +2,18 @@ package com.example.studymind_frontend.feature.chat.data.remote
 
 import com.example.studymind_frontend.core.network.ApiResponseDto
 import com.example.studymind_frontend.core.network.PageResponseDto
+import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Headers
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Streaming
 
 /**
  * Standard conversation & message CRUD/query endpoints bound to @DefaultRetrofit.
@@ -88,6 +91,14 @@ interface ChatAiApi {
         @Path("id") conversationId: String,
         @Body request: AskQuestionRequestDto
     ): Response<ApiResponseDto<ChatMessageResponseDto>>
+
+    @Streaming
+    @Headers("Accept: text/event-stream")
+    @POST("conversations/{id}/messages/stream")
+    suspend fun streamMessage(
+        @Path("id") conversationId: String,
+        @Body request: AskQuestionRequestDto
+    ): Response<ResponseBody>
 
     @POST("messages/{id}/regenerate")
     suspend fun regenerateMessage(

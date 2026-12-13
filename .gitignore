@@ -1,0 +1,19 @@
+### IDE & Editor ###
+.vscode/
+
+### JVM / Crash / Log Files ###
+hs_err_pid*.log
+replay_pid*.log
+*.log
+
+### Kotlin Compiler Cache ###
+.kotlin/
+
+### Environment & Secrets ###
+.env
+.env.*
+!.env.example
+
+### OS Files ###
+.DS_Store
+Thumbs.db

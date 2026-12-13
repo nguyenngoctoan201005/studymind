@@ -11,10 +11,14 @@ import com.example.studymind_frontend.core.security.CryptoManager
 import com.example.studymind_frontend.core.security.EncryptedDataStoreTokenStorage
 import com.example.studymind_frontend.core.security.KeystoreCryptoManager
 import com.example.studymind_frontend.core.security.TokenStorage
+import com.example.studymind_frontend.core.storage.DataStoreReminderPreferences
 import com.example.studymind_frontend.core.storage.DataStoreThemePreferences
 import com.example.studymind_frontend.core.storage.DefaultPdfCacheManager
 import com.example.studymind_frontend.core.storage.PdfCacheManager
+import com.example.studymind_frontend.core.storage.ReminderPreferences
 import com.example.studymind_frontend.core.storage.ThemePreferences
+import com.example.studymind_frontend.feature.flashcard.reminder.FlashcardReminderScheduler
+import com.example.studymind_frontend.feature.flashcard.reminder.WorkManagerFlashcardReminderScheduler
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -67,6 +71,18 @@ object StorageModule {
     fun provideThemePreferences(
         @UserPrefsDataStore userPrefsDataStore: DataStore<Preferences>
     ): ThemePreferences = DataStoreThemePreferences(userPrefsDataStore)
+
+    @Provides
+    @Singleton
+    fun provideReminderPreferences(
+        @UserPrefsDataStore userPrefsDataStore: DataStore<Preferences>
+    ): ReminderPreferences = DataStoreReminderPreferences(userPrefsDataStore)
+
+    @Provides
+    @Singleton
+    fun provideFlashcardReminderScheduler(
+        @ApplicationContext context: Context
+    ): FlashcardReminderScheduler = WorkManagerFlashcardReminderScheduler(context)
 
     @Provides
     @Singleton

@@ -16,6 +16,7 @@ data class ConversationDocumentSummaryDto(
 data class ChatSessionResponseDto(
     val id: String,
     val title: String,
+    val studyMode: String = "QA",
     val documentId: String? = null,
     val document: ConversationDocumentSummaryDto? = null,
     val documentIds: List<String> = emptyList(),
@@ -53,12 +54,14 @@ data class ChatMessageResponseDto(
 @Serializable
 data class CreateChatSessionRequestDto(
     val documentIds: List<String>,
-    val title: String? = null
+    val title: String? = null,
+    val studyMode: String? = null
 )
 
 @Serializable
 data class UpdateChatSessionRequestDto(
-    val title: String
+    val title: String? = null,
+    val studyMode: String? = null
 )
 
 @Serializable

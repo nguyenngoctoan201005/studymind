@@ -1,6 +1,7 @@
 
 package com.studymind.backend.chat.entity
 
+import com.studymind.backend.chat.enums.StudyMode
 import com.studymind.backend.user.entity.User
 import jakarta.persistence.*
 import org.hibernate.annotations.CreationTimestamp
@@ -60,6 +61,15 @@ class ChatSession(
         length = 255
     )
     var title: String = "Cuộc trò chuyện mới",
+
+    @Enumerated(EnumType.STRING)
+    @Column(
+        name = "study_mode",
+        nullable = false,
+        length = 30,
+        columnDefinition = "varchar(30) default 'QA'"
+    )
+    var studyMode: StudyMode = StudyMode.QA,
 
     @CreationTimestamp
     @Column(

@@ -17,8 +17,29 @@ data class DocumentResponseDto(
     val status: String,
     val subjectId: String? = null,
     val processedAt: String? = null,
+    val lastReadPage: Int? = null,
+    val maxReadPage: Int = 0,
+    val readingProgressPercent: Int = 0,
+    val lastOpenedAt: String? = null,
     val createdAt: String,
-    val updatedAt: String
+    val updatedAt: String,
+    val sourceFormat: String = "PDF"
+)
+
+@Serializable
+data class DocumentPageResponseDto(
+    val pageNumber: Int,
+    val pageTitle: String? = null,
+    val content: String
+)
+
+@Serializable
+data class DocumentPagesResponseDto(
+    val documentId: String,
+    val title: String,
+    val sourceFormat: String = "PDF",
+    val totalPages: Int = 0,
+    val pages: List<DocumentPageResponseDto> = emptyList()
 )
 
 @Serializable
@@ -50,4 +71,9 @@ data class UpdateDocumentRequestDto(
 data class AssignDocumentSubjectRequestDto(
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val subjectId: String? = null
+)
+
+@Serializable
+data class UpdateReadingProgressRequestDto(
+    val lastReadPage: Int
 )

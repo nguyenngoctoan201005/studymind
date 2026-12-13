@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.studymind_frontend.core.common.AppResult
 import com.example.studymind_frontend.core.common.UiErrorMapper
 import com.example.studymind_frontend.core.config.AppConfig
+import com.example.studymind_frontend.feature.chat.domain.model.StudyMode
 import com.example.studymind_frontend.feature.chat.domain.repository.ChatRepository
 import com.example.studymind_frontend.feature.chat.domain.validation.ChatValidation
 import com.example.studymind_frontend.feature.document.domain.model.DocumentItem
@@ -35,6 +36,7 @@ data class CreateConversationUiState(
     val isOpen: Boolean = false,
     val title: String = "",
     val titleError: String? = null,
+    val studyMode: StudyMode = StudyMode.QA,
     val searchQuery: String = "",
     val subjectFilter: SubjectFilter = SubjectFilter.All,
     val subjects: List<Subject> = emptyList(),
@@ -85,6 +87,10 @@ class CreateConversationViewModel @Inject constructor(
 
     fun onTitleChange(value: String) {
         _uiState.update { it.copy(title = value, titleError = null, createError = null) }
+    }
+
+    fun onStudyModeChange(mode: StudyMode) {
+        _uiState.update { it.copy(studyMode = mode, createError = null) }
     }
 
     fun onSearchQueryChange(query: String) {
@@ -158,7 +164,7 @@ class CreateConversationViewModel @Inject constructor(
 
         viewModelScope.launch {
             _uiState.update { it.copy(isCreating = true, titleError = null, createError = null) }
-            when (val result = chatRepository.createConversation(state.selectedDocumentIds, state.title)) {
+            when (val result = chatRepository.createConversation(state.selectedDocumentIds, state.title, state.studyMode)) {
                 is AppResult.Success -> {
                     _uiState.update { it.copy(isCreating = false, isOpen = false) }
                     _events.send(CreateConversationEvent.ConversationCreated(result.data.id))
@@ -209,6 +215,9 @@ fun CreateConversationSheetHost(
             conversationTitle = state.title,
             titleError = state.titleError,
             onTitleChange = viewModel::onTitleChange,
+            showStudyModeSelector = true,
+            selectedStudyMode = state.studyMode,
+            onStudyModeChange = viewModel::onStudyModeChange,
             onSearchQueryChange = viewModel::onSearchQueryChange,
             onSubjectFilterChange = viewModel::onSubjectFilterChange,
             onToggleDocument = viewModel::onToggleDocument,

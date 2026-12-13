@@ -25,12 +25,14 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -41,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.studymind_frontend.feature.chat.domain.model.MessageSource
+import com.example.studymind_frontend.feature.chat.domain.model.StudyMode
 import com.example.studymind_frontend.feature.chat.domain.validation.ChatValidation
 import com.example.studymind_frontend.feature.document.domain.model.DocumentItem
 import com.example.studymind_frontend.feature.document.domain.model.SubjectFilter
@@ -76,6 +79,9 @@ fun MultiDocumentPickerBottomSheet(
     conversationTitle: String = "",
     titleError: String? = null,
     onTitleChange: (String) -> Unit = {},
+    showStudyModeSelector: Boolean = false,
+    selectedStudyMode: StudyMode = StudyMode.QA,
+    onStudyModeChange: (StudyMode) -> Unit = {},
     onSearchQueryChange: (String) -> Unit,
     onSubjectFilterChange: (SubjectFilter) -> Unit,
     onToggleDocument: (String) -> Unit,
@@ -159,6 +165,35 @@ fun MultiDocumentPickerBottomSheet(
                     isError = titleError != null,
                     supportingText = titleError?.let { err -> { Text(err) } },
                     shape = MaterialTheme.shapes.medium
+                )
+            }
+
+            if (showStudyModeSelector) {
+                Spacer(modifier = Modifier.height(spacing.sm))
+                Text(
+                    text = "Chế độ học tập AI",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+                ) {
+                    items(StudyMode.entries, key = { it.name }) { mode ->
+                        FilterChip(
+                            selected = selectedStudyMode == mode,
+                            onClick = { onStudyModeChange(mode) },
+                            enabled = !isSubmitting,
+                            label = { Text(mode.label, style = MaterialTheme.typography.labelMedium) }
+                        )
+                    }
+                }
+                Text(
+                    text = selectedStudyMode.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp)
                 )
             }
 
@@ -432,6 +467,92 @@ fun CitationPreviewBottomSheet(
                     message = "Tài liệu gốc đã bị xóa khỏi thư viện. Đoạn trích dẫn trên được lưu giữ để bạn đối chiếu lịch sử.",
                     tone = NoticeTone.WARNING
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StudyModePickerBottomSheet(
+    currentMode: StudyMode,
+    isUpdating: Boolean,
+    onSelectMode: (StudyMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val spacing = StudyMindThemeDefaults.spacing
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!isUpdating) onDismiss() },
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.extraLarge
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = spacing.xl)
+                .padding(bottom = spacing.lg)
+        ) {
+            Text(
+                text = "Chế độ học tập AI",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Chọn phong cách AI đồng hành cho các câu trả lời tiếp theo trong phòng chat này.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(spacing.md))
+
+            StudyMode.entries.forEach { mode ->
+                val selected = mode == currentMode
+                Surface(
+                    onClick = { if (!isUpdating) onSelectMode(mode) },
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = spacing.md, vertical = spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selected,
+                            onClick = { if (!isUpdating) onSelectMode(mode) },
+                            enabled = !isUpdating
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = mode.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
         }
     }
