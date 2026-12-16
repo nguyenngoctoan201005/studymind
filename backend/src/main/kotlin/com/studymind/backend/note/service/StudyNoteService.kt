@@ -1,5 +1,6 @@
 package com.studymind.backend.note.service
 
+import com.studymind.backend.ai.rag.RagService
 import com.studymind.backend.chat.enums.MessageRole
 import com.studymind.backend.chat.repository.ChatMessageRepository
 import com.studymind.backend.chat.repository.MessageSourceRepository
@@ -142,9 +143,15 @@ class StudyNoteService(
                 messageOrder = message.messageOrder
             )
 
-        val firstSource = messageSourceRepository
+        val sources = messageSourceRepository
             .findAllByMessage_IdOrderBySourceOrderAsc(request.messageId)
-            .firstOrNull()
+        if (sources.isEmpty() || RagService.isInsufficientContextAnswer(message.content)) {
+            throw BusinessException(
+                errorCode = ErrorCode.VALIDATION_ERROR,
+                message = "Cannot save a study note from an answer that is not grounded in the document"
+            )
+        }
+        val firstSource = sources.firstOrNull()
         val linkedDoc = firstSource?.document?.id?.let {
             documentRepository.findDetailByIdAndUserId(it, userId)
         }

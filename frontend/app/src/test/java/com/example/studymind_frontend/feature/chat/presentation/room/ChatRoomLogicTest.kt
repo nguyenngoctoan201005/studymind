@@ -84,6 +84,53 @@ class ChatRoomLogicTest {
     }
 
     @Test
+    fun `canCreateFlashcard is false for no-context refusal answers and true for grounded answers`() {
+        val sampleSource = MessageSource(
+            id = "s-1",
+            documentId = "d-1",
+            documentName = "Giáo trình",
+            qdrantPointId = "q-1",
+            pageNumber = 2,
+            excerpt = "Nội dung trích dẫn",
+            relevanceScore = 0.85,
+            processingVersion = 1,
+            sourceOrder = 1
+        )
+        val refusalNoSources = ChatMessage(
+            id = "m-refusal-1",
+            conversationId = "c-1",
+            role = MessageRole.ASSISTANT,
+            content = "Tài liệu hiện tại không cung cấp đủ thông tin để trả lời câu hỏi này.",
+            messageOrder = 2,
+            modelName = "studymind-rag-guard",
+            sources = emptyList(),
+            createdAt = "2026-12-17T00:00:00Z"
+        )
+        val refusalEvenWithSources = refusalNoSources.copy(
+            id = "m-refusal-2",
+            content = "Tài liệu hiện tại không cung cấp thông tin về thời tiết hôm nay.",
+            sources = listOf(sampleSource)
+        )
+        val groundedAnswer = ChatMessage(
+            id = "m-ok",
+            conversationId = "c-1",
+            role = MessageRole.ASSISTANT,
+            content = "Theo tài liệu, độ phức tạp trung bình của tìm kiếm nhị phân là O(log n) [1].",
+            messageOrder = 4,
+            modelName = "google/gemini-2.5-flash",
+            sources = listOf(sampleSource),
+            createdAt = "2026-12-17T00:01:00Z"
+        )
+
+        assertFalse(refusalNoSources.canCreateFlashcard)
+        assertFalse(refusalEvenWithSources.canCreateFlashcard)
+        assertTrue(groundedAnswer.canCreateFlashcard)
+        assertFalse(refusalNoSources.canSaveAsNote)
+        assertFalse(refusalEvenWithSources.canSaveAsNote)
+        assertTrue(groundedAnswer.canSaveAsNote)
+    }
+
+    @Test
     fun `sendMessage failure preserves user question in composer and removes optimistic bubble`() = runTest {
         val repo = FakeChatRepository(
             conversation = readyConversation(docCount = 1),
@@ -194,8 +241,19 @@ class ChatRoomLogicTest {
     @Test
     fun `saving assistant message to study notes invokes NoteRepository and clears busy state`() = runTest {
         val noteRepo = RecordingNoteRepository()
-        val msg = ChatMessage("msg-ai-1", "conv-1", MessageRole.ASSISTANT, "Giải thích TCP", 2, "mock-llm", emptyList(), "")
-        val repo = FakeChatRepository(conversation = readyConversation(docCount = 1), initialMessages = listOf(msg))
+        val sampleSource = MessageSource("s-1", "doc-1", "Mạng máy tính", "q-1", 5, "TCP...", 0.9, 1, 1)
+        val msg = ChatMessage("msg-ai-1", "conv-1", MessageRole.ASSISTANT, "Giải thích TCP", 2, "mock-llm", listOf(sampleSource), "")
+        val refusalMsg = ChatMessage(
+            id = "msg-refusal",
+            conversationId = "conv-1",
+            role = MessageRole.ASSISTANT,
+            content = "Tài liệu hiện tại không cung cấp đủ thông tin để trả lời câu hỏi này.",
+            messageOrder = 4,
+            modelName = "studymind-rag-guard",
+            sources = emptyList(),
+            createdAt = ""
+        )
+        val repo = FakeChatRepository(conversation = readyConversation(docCount = 1), initialMessages = listOf(msg, refusalMsg))
         val vm = ChatRoomViewModel(
             savedStateHandle = SavedStateHandle(mapOf("conversationId" to "conv-1")),
             chatRepository = repo,
@@ -205,6 +263,10 @@ class ChatRoomLogicTest {
             noteRepository = noteRepo
         )
         advanceUntilIdle()
+
+        vm.onSaveNoteFromMessage(refusalMsg)
+        advanceUntilIdle()
+        assertTrue(noteRepo.savedMessageIds.isEmpty())
 
         vm.onSaveNoteFromMessage(msg)
         advanceUntilIdle()

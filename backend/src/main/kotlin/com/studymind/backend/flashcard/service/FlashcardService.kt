@@ -1,5 +1,6 @@
 package com.studymind.backend.flashcard.service
 
+import com.studymind.backend.ai.rag.RagService
 import com.studymind.backend.ai.vectorstore.VectorStoreService
 import com.studymind.backend.analytics.service.StudyAnalyticsService
 import com.studymind.backend.chat.enums.MessageRole
@@ -216,6 +217,12 @@ class FlashcardService(
             )
 
         val sources = messageSourceRepository.findAllByMessage_IdOrderBySourceOrderAsc(request.messageId)
+        if (sources.isEmpty() || RagService.isInsufficientContextAnswer(message.content)) {
+            throw BusinessException(
+                errorCode = ErrorCode.FLASHCARD_SOURCE_EMPTY,
+                message = "Cannot create flashcards from an answer that is not grounded in the document"
+            )
+        }
         val firstSource = sources.firstOrNull()
 
         return MessageFlashcardContext(

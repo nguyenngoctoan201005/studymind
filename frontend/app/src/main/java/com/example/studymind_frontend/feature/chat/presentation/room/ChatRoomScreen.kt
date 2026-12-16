@@ -313,13 +313,13 @@ fun ChatRoomScreen(
                                         onSourceClick = { source -> viewModel.onSourceClick(msg.id, source) },
                                         onRegenerateClick = { viewModel.onRegenerateMessage(msg) },
                                         onCopiedFeedback = onShowSnackbar,
-                                        onCreateFlashcardClick = if (!msg.isOptimistic) {
+                                        onCreateFlashcardClick = if (msg.canCreateFlashcard) {
                                             { viewModel.onCreateFlashcardFromMessage(msg) }
                                         } else {
                                             null
                                         },
                                         isCreatingFlashcard = uiState.creatingFlashcardMessageId == msg.id,
-                                        onSaveNoteClick = if (!msg.isOptimistic) {
+                                        onSaveNoteClick = if (msg.canSaveAsNote) {
                                             { viewModel.onSaveNoteFromMessage(msg) }
                                         } else {
                                             null

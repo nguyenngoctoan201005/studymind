@@ -690,7 +690,7 @@ class ChatRoomViewModel @Inject constructor(
     }
 
     fun onCreateFlashcardFromMessage(message: ChatMessage) {
-        if (_uiState.value.creatingFlashcardMessageId != null || message.isOptimistic) return
+        if (_uiState.value.creatingFlashcardMessageId != null || !message.canCreateFlashcard) return
         viewModelScope.launch {
             _uiState.update { it.copy(creatingFlashcardMessageId = message.id) }
             when (val res = flashcardRepository.createFromMessage(message.id)) {
@@ -710,7 +710,7 @@ class ChatRoomViewModel @Inject constructor(
     }
 
     fun onSaveNoteFromMessage(message: ChatMessage) {
-        if (_uiState.value.savingNoteMessageId != null || message.isOptimistic) return
+        if (_uiState.value.savingNoteMessageId != null || !message.canSaveAsNote) return
         viewModelScope.launch {
             _uiState.update { it.copy(savingNoteMessageId = message.id) }
             when (val res = noteRepository.createNoteFromMessage(message.id)) {

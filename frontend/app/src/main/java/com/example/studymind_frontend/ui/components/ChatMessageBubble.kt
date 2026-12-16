@@ -167,7 +167,7 @@ fun ChatMessageBubble(
                         Text("Sao chép", style = MaterialTheme.typography.labelMedium)
                     }
 
-                    if (onCreateFlashcardClick != null && !isRegeneratingThisMessage) {
+                    if (onCreateFlashcardClick != null && message.canCreateFlashcard && !isRegeneratingThisMessage) {
                         TextButton(
                             onClick = onCreateFlashcardClick,
                             enabled = !isCreatingFlashcard,
@@ -193,7 +193,7 @@ fun ChatMessageBubble(
                         }
                     }
 
-                    if (onSaveNoteClick != null && !isRegeneratingThisMessage) {
+                    if (onSaveNoteClick != null && message.canSaveAsNote && !isRegeneratingThisMessage) {
                         TextButton(
                             onClick = onSaveNoteClick,
                             enabled = !isSavingNote,

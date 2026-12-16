@@ -11,7 +11,7 @@
 - **16 màn hình** được tổ chức theo **4 tab điều hướng chính** (*Thư viện*, *Ôn tập*, *Hội thoại*, *Tài khoản*) cùng các luồng chi tiết chuyên sâu (Đọc tài liệu, Chat RAG, Sổ tay ghi chú, Quản lý môn học, Ôn Flashcards SM-2, Làm & xem kết quả AI Quiz, Đổi mật khẩu).
 - **10 feature module**: `auth`, `subject`, `document`, `study`, `practice`, `flashcard`, `quiz`, `note`, `chat`, `account`.
 - **18 Shared UI Components** trong `ui/components/` (bao gồm `MarkdownParser`, `MarkdownReader`, `LatexMathFormatter`, `ChatMessageBubble`, `CitationChipStrip`, `AsyncThinkingBubble`, `DocumentCard`, `PasswordStrengthChecklist`, ...).
-- **Kiểm thử tự động**: **79 Offline Unit & MockWebServer Tests** + **8 Live Backend Integration Tests** (`87` test methods trên `25` test files).
+- **Kiểm thử tự động**: **80 Offline Unit & MockWebServer Tests** + **8 Live Backend Integration Tests** (`88` test methods trên `25` test files).
 
 ---
 
@@ -163,7 +163,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 .\gradlew.bat testDebugUnitTest --no-daemon
 ```
 
-- Gồm **79 bài kiểm thử offline** (Auth, Validation, Subjects, Documents PDF/PPTX/DOCX, PDF/Summary/Markdown/LaTeX, Chat/SSE, Active Learning Flashcards/Quiz, Notes/Bookmarks, Study Dashboard, Account) — 8 test `LiveBackend*` opt-in tự động bỏ qua khi không truyền `studymind.liveBackendUrl`.
+- Gồm **80 bài kiểm thử offline** (Auth, Validation, Subjects, Documents PDF/PPTX/DOCX, PDF/Summary/Markdown/LaTeX, Chat/SSE, Active Learning Flashcards/Quiz, Notes/Bookmarks, Study Dashboard, Account) — 8 test `LiveBackend*` opt-in tự động bỏ qua khi không truyền `studymind.liveBackendUrl`.
 
 ### 2. Live Backend Integration Test (chạy với Backend thật)
 

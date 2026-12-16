@@ -263,12 +263,8 @@ class RagService(
         return remappedAnswer to citations
     }
 
-    internal fun isInsufficientContextAnswer(answer: String): Boolean {
-        val trimmed = answer.trim()
-        if (trimmed.isEmpty() || trimmed.length > MAX_REFUSAL_ANSWER_CHARS) return false
-        val folded = foldToAscii(trimmed)
-        return REFUSAL_PATTERNS.any { it.containsMatchIn(folded) }
-    }
+    internal fun isInsufficientContextAnswer(answer: String): Boolean =
+        Companion.isInsufficientContextAnswer(answer)
 
     private fun extractReferencedSourceIndices(answer: String, maxSourceIndex: Int): List<Int> {
         val orderedUnique = LinkedHashSet<Int>()
@@ -481,13 +477,22 @@ class RagService(
         return nfd.firstOrNull { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
     }
 
-    private fun foldToAscii(input: String): String {
-        val nfd = Normalizer.normalize(input.lowercase(), Normalizer.Form.NFD)
-        return DIACRITICS_REGEX.replace(nfd, "").replace('đ', 'd')
-    }
+    private fun foldToAscii(input: String): String = Companion.foldToAscii(input)
 
     companion object {
         private const val FALLBACK_MODEL_NAME = "studymind-rag-guard"
+
+        internal fun isInsufficientContextAnswer(answer: String): Boolean {
+            val trimmed = answer.trim()
+            if (trimmed.isEmpty() || trimmed.length > MAX_REFUSAL_ANSWER_CHARS) return false
+            val folded = foldToAscii(trimmed)
+            return REFUSAL_PATTERNS.any { it.containsMatchIn(folded) }
+        }
+
+        private fun foldToAscii(input: String): String {
+            val nfd = Normalizer.normalize(input.lowercase(), Normalizer.Form.NFD)
+            return DIACRITICS_REGEX.replace(nfd, "").replace('đ', 'd')
+        }
         private const val MAX_MODEL_NAME_LENGTH = 150
         private const val MAX_DOC_NAME_LENGTH = 255
         private const val QUERY_REWRITE_MAX_TOKENS = 512
