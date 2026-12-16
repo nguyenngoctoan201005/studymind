@@ -24,6 +24,7 @@ import com.example.studymind_frontend.feature.study.presentation.StudyDashboardO
 import com.example.studymind_frontend.ui.components.LoadingStateView
 import com.example.studymind_frontend.ui.components.StateFeedbackView
 import com.example.studymind_frontend.ui.components.StudyMindTopBar
+import com.example.studymind_frontend.ui.components.TopBarActionIconButton
 import com.example.studymind_frontend.ui.theme.StudyMindThemeDefaults
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,12 +72,22 @@ fun PracticeHubScreen(
                 title = "Ôn tập & Tiến độ",
                 subtitle = "Thống kê học tập, Flashcards & Quiz",
                 actions = {
-                    IconButton(onClick = onOpenNotes) {
-                        Icon(Icons.Rounded.NoteAlt, contentDescription = "Sổ tay ghi chú")
-                    }
-                    if (uiState.selectedTab == PracticeTab.FLASHCARDS) {
-                        IconButton(onClick = { showCreateDeckDialog = true }) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Tạo bộ thẻ mới")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(end = 6.dp)
+                    ) {
+                        TopBarActionIconButton(
+                            tooltip = "Sổ tay ghi chú",
+                            icon = Icons.Rounded.NoteAlt,
+                            onClick = onOpenNotes
+                        )
+                        if (uiState.selectedTab == PracticeTab.FLASHCARDS) {
+                            TopBarActionIconButton(
+                                tooltip = "Tạo bộ thẻ mới",
+                                icon = Icons.Rounded.Add,
+                                onClick = { showCreateDeckDialog = true }
+                            )
                         }
                     }
                 }

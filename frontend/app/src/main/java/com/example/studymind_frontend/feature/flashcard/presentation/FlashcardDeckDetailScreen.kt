@@ -193,11 +193,29 @@ fun FlashcardDeckDetailScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = if (card.isDue) "Đến hạn ôn" else "Ôn lại sau ${card.intervalDays} ngày",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (card.isDue) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        Surface(
+                                            shape = MaterialTheme.shapes.small,
+                                            color = if (card.isDue) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant
+                                            }
+                                        ) {
+                                            Text(
+                                                text = if (card.isDue) {
+                                                    "Đến hạn ôn"
+                                                } else {
+                                                    formatFlashcardReviewInterval(card.intervalDays)
+                                                },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (card.isDue) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                            )
+                                        }
                                         val docId = card.sourceDocumentId
                                         val page = card.sourcePageNumber
                                         if (docId != null && page != null) {
@@ -207,10 +225,15 @@ fun FlashcardDeckDetailScreen(
                                                     Icon(
                                                         Icons.AutoMirrored.Rounded.MenuBook,
                                                         contentDescription = null,
-                                                        modifier = Modifier.size(14.dp)
+                                                        modifier = Modifier.size(15.dp)
                                                     )
                                                 },
-                                                label = { Text("Trang $page") }
+                                                label = {
+                                                    Text(
+                                                        text = "Trang $page",
+                                                        style = MaterialTheme.typography.labelMedium
+                                                    )
+                                                }
                                             )
                                         }
                                     }

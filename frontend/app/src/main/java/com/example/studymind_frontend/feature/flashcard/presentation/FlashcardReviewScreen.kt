@@ -167,49 +167,56 @@ fun FlashcardReviewScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
                                         text = "Mức độ ghi nhớ của bạn?",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.align(Alignment.CenterHorizontally)
                                     )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        FlashcardReviewRating.entries.forEach { rating ->
-                                            val days = card.previewIntervals[rating] ?: 1
-                                            val container = when (rating) {
-                                                FlashcardReviewRating.AGAIN -> MaterialTheme.colorScheme.errorContainer
-                                                FlashcardReviewRating.HARD -> MaterialTheme.colorScheme.secondaryContainer
-                                                FlashcardReviewRating.GOOD -> MaterialTheme.colorScheme.primaryContainer
-                                                FlashcardReviewRating.EASY -> MaterialTheme.colorScheme.tertiaryContainer
-                                            }
-                                            val content = when (rating) {
-                                                FlashcardReviewRating.AGAIN -> MaterialTheme.colorScheme.onErrorContainer
-                                                FlashcardReviewRating.HARD -> MaterialTheme.colorScheme.onSecondaryContainer
-                                                FlashcardReviewRating.GOOD -> MaterialTheme.colorScheme.onPrimaryContainer
-                                                FlashcardReviewRating.EASY -> MaterialTheme.colorScheme.onTertiaryContainer
-                                            }
-                                            Surface(
-                                                onClick = { viewModel.onSubmitRating(rating) },
-                                                enabled = !uiState.isSubmittingRating,
-                                                shape = MaterialTheme.shapes.medium,
-                                                color = container,
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                Column(
-                                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
-                                                    horizontalAlignment = Alignment.CenterHorizontally
+                                    FlashcardReviewRating.entries.chunked(2).forEach { rowRatings ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            rowRatings.forEach { rating ->
+                                                val days = card.previewIntervals[rating] ?: 1
+                                                val container = when (rating) {
+                                                    FlashcardReviewRating.AGAIN -> MaterialTheme.colorScheme.errorContainer
+                                                    FlashcardReviewRating.HARD -> MaterialTheme.colorScheme.secondaryContainer
+                                                    FlashcardReviewRating.GOOD -> MaterialTheme.colorScheme.primaryContainer
+                                                    FlashcardReviewRating.EASY -> MaterialTheme.colorScheme.tertiaryContainer
+                                                }
+                                                val content = when (rating) {
+                                                    FlashcardReviewRating.AGAIN -> MaterialTheme.colorScheme.onErrorContainer
+                                                    FlashcardReviewRating.HARD -> MaterialTheme.colorScheme.onSecondaryContainer
+                                                    FlashcardReviewRating.GOOD -> MaterialTheme.colorScheme.onPrimaryContainer
+                                                    FlashcardReviewRating.EASY -> MaterialTheme.colorScheme.onTertiaryContainer
+                                                }
+                                                Surface(
+                                                    onClick = { viewModel.onSubmitRating(rating) },
+                                                    enabled = !uiState.isSubmittingRating,
+                                                    shape = MaterialTheme.shapes.medium,
+                                                    color = container,
+                                                    modifier = Modifier.weight(1f)
                                                 ) {
-                                                    Text(
-                                                        text = rating.label,
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        color = content
-                                                    )
-                                                    Text(
-                                                        text = "${days}ng",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = content.copy(alpha = 0.85f)
-                                                    )
+                                                    Column(
+                                                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = rating.label,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            color = content,
+                                                            textAlign = TextAlign.Center,
+                                                            maxLines = 1
+                                                        )
+                                                        Text(
+                                                            text = formatFlashcardReviewInterval(days),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = content.copy(alpha = 0.88f),
+                                                            textAlign = TextAlign.Center,
+                                                            maxLines = 1
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -222,6 +229,13 @@ fun FlashcardReviewScreen(
             }
         }
     }
+}
+
+internal fun formatFlashcardReviewInterval(days: Int): String = when {
+    days <= 0 -> "Ôn lại hôm nay"
+    days >= 365 && days % 365 == 0 -> "Ôn lại sau ${days / 365} năm"
+    days >= 30 && days % 30 == 0 -> "Ôn lại sau ${days / 30} tháng"
+    else -> "Ôn lại sau $days ngày"
 }
 
 @Composable

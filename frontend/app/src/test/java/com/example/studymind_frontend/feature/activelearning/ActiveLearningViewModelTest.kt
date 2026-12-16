@@ -7,6 +7,9 @@ import com.example.studymind_frontend.feature.flashcard.domain.model.*
 import com.example.studymind_frontend.feature.flashcard.domain.repository.FlashcardRepository
 import com.example.studymind_frontend.feature.flashcard.presentation.FlashcardDeckDetailViewModel
 import com.example.studymind_frontend.feature.flashcard.presentation.FlashcardReviewViewModel
+import com.example.studymind_frontend.feature.flashcard.presentation.PageRangeValidationResult
+import com.example.studymind_frontend.feature.flashcard.presentation.formatFlashcardReviewInterval
+import com.example.studymind_frontend.feature.flashcard.presentation.validateDocumentPageRange
 import com.example.studymind_frontend.feature.quiz.domain.model.*
 import com.example.studymind_frontend.feature.quiz.domain.repository.QuizRepository
 import com.example.studymind_frontend.feature.quiz.presentation.QuizPlayerEvent
@@ -129,6 +132,43 @@ class ActiveLearningViewModelTest {
         advanceUntilIdle()
 
         assertEquals("Updated Deck", fakeRepo.lastUpdatedDeckTitle)
+    }
+
+    @Test
+    fun `validateDocumentPageRange rejects blank pages and pages exceeding document totalPages`() {
+        val emptyResult = validateDocumentPageRange("", "", totalPages = 10, required = true)
+        assertTrue(emptyResult is PageRangeValidationResult.Invalid)
+        assertTrue((emptyResult as PageRangeValidationResult.Invalid).fromError)
+        assertTrue(emptyResult.toError)
+
+        val partialResult = validateDocumentPageRange("1", "", totalPages = 10, required = true)
+        assertTrue(partialResult is PageRangeValidationResult.Invalid)
+
+        val overFrom = validateDocumentPageRange("11", "12", totalPages = 10, required = true)
+        assertTrue(overFrom is PageRangeValidationResult.Invalid)
+        assertTrue((overFrom as PageRangeValidationResult.Invalid).fromError)
+
+        val overTo = validateDocumentPageRange("1", "15", totalPages = 10, required = true)
+        assertTrue(overTo is PageRangeValidationResult.Invalid)
+        assertTrue((overTo as PageRangeValidationResult.Invalid).toError)
+
+        val inverted = validateDocumentPageRange("8", "3", totalPages = 10, required = true)
+        assertTrue(inverted is PageRangeValidationResult.Invalid)
+
+        val valid = validateDocumentPageRange("2", "10", totalPages = 10, required = true)
+        assertEquals(PageRangeValidationResult.Valid(2, 10), valid)
+
+        val subjectScope = validateDocumentPageRange("", "", totalPages = null, required = false)
+        assertEquals(PageRangeValidationResult.Valid(null, null), subjectScope)
+    }
+
+    @Test
+    fun `formatFlashcardReviewInterval formats Vietnamese intervals clearly`() {
+        assertEquals("Ôn lại hôm nay", formatFlashcardReviewInterval(0))
+        assertEquals("Ôn lại sau 1 ngày", formatFlashcardReviewInterval(1))
+        assertEquals("Ôn lại sau 4 ngày", formatFlashcardReviewInterval(4))
+        assertEquals("Ôn lại sau 1 tháng", formatFlashcardReviewInterval(30))
+        assertEquals("Ôn lại sau 1 năm", formatFlashcardReviewInterval(365))
     }
 }
 

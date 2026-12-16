@@ -520,6 +520,23 @@ class FlashcardService(
                     message = "Document '${doc.title}' must be in READY status before generating flashcards"
                 )
             }
+            val maxPages = doc.totalPages
+            if (maxPages != null) {
+                if (request.pageFrom != null && request.pageFrom > maxPages) {
+                    throw BusinessException(
+                        errorCode = ErrorCode.VALIDATION_ERROR,
+                        message = "Trang bắt đầu (${request.pageFrom}) không được vượt quá tổng số trang của tài liệu ($maxPages trang).",
+                        fieldErrors = mapOf("pageFrom" to "Trang bắt đầu không được vượt quá $maxPages")
+                    )
+                }
+                if (request.pageTo != null && request.pageTo > maxPages) {
+                    throw BusinessException(
+                        errorCode = ErrorCode.VALIDATION_ERROR,
+                        message = "Trang kết thúc (${request.pageTo}) không được vượt quá tổng số trang của tài liệu ($maxPages trang).",
+                        fieldErrors = mapOf("pageTo" to "Trang kết thúc không được vượt quá $maxPages")
+                    )
+                }
+            }
             return ResolvedScope(
                 scopeLabel = doc.title,
                 subject = doc.subject,

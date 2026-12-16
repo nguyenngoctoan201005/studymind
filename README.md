@@ -9,7 +9,7 @@
 | Phân hệ | Công nghệ cốt lõi | Phạm vi triển khai | Kiểm thử tự động | Tài liệu chi tiết |
 | :--- | :--- | :--- | :--- | :--- |
 | **Backend** (`backend/`) | Spring Boot `4.2.0`, Kotlin `2.4.21`, PostgreSQL `17`, Qdrant `1.18.3`, Ollama `bge-m3`, OpenRouter, Apache PDFBox `3.0.8` & POI `5.4.1` | **75 REST API** (12 controller, 20 bảng nghiệp vụ, 15 module) | `153` test methods (`34` test files: Unit, Persistence, Security, RAG, Active Learning, SSE, E2E) | [backend/README.md](backend/README.md) |
-| **Frontend** (`frontend/`) | Android, Kotlin `2.2.10`, Jetpack Compose, Material 3, Hilt, Paging 3, Retrofit/OkHttp (SSE), WorkManager | **16 màn hình** (4 tab điều hướng, 10 feature module, 18 shared components) | `77` Offline Unit/Mock Tests + `8` Live Backend Integration Tests (`25` test files) | [frontend/README.md](frontend/README.md) |
+| **Frontend** (`frontend/`) | Android, Kotlin `2.2.10`, Jetpack Compose, Material 3, Hilt, Paging 3, Retrofit/OkHttp (SSE), WorkManager | **16 màn hình** (4 tab điều hướng, 10 feature module, 18 shared components) | `79` Offline Unit/Mock Tests + `8` Live Backend Integration Tests (`25` test files) | [frontend/README.md](frontend/README.md) |
 
 ---
 
@@ -62,7 +62,7 @@ StudyMind/
 │   └── README.md                   # Hướng dẫn cài đặt, cấu hình và vận hành Backend
 ├── frontend/                       # Ứng dụng Android (Kotlin + Jetpack Compose)
 │   ├── app/src/main/               # 16 màn hình, 4 tab chính, 10 feature module, 18 shared components
-│   ├── app/src/test/               # 77 Offline Unit/Mock Tests + 8 Live Backend Integration Tests (25 files)
+│   ├── app/src/test/               # 79 Offline Unit/Mock Tests + 8 Live Backend Integration Tests (25 files)
 │   ├── gradle/libs.versions.toml   # Quản lý dependency tập trung
 │   └── README.md                   # Hướng dẫn build, chạy và kiểm thử Android
 └── README.md                       # Tài liệu tổng quan toàn dự án
@@ -144,7 +144,7 @@ APK Debug đầu ra: `frontend/app/build/outputs/apk/debug/app-debug.apk`.
 cd backend
 .\gradlew.bat test --no-daemon
 
-# Frontend offline unit tests (77 offline tests; 8 LiveBackend tests tự bỏ qua nếu không truyền liveBackendUrl)
+# Frontend offline unit tests (79 offline tests; 8 LiveBackend tests tự bỏ qua nếu không truyền liveBackendUrl)
 cd ..\frontend
 .\gradlew.bat testDebugUnitTest --no-daemon
 ```

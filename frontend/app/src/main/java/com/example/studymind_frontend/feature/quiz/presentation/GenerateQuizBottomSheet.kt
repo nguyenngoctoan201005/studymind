@@ -4,9 +4,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.studymind_frontend.feature.flashcard.presentation.PageRangeValidationResult
+import com.example.studymind_frontend.feature.flashcard.presentation.validateDocumentPageRange
 import com.example.studymind_frontend.feature.quiz.domain.model.QuizDifficulty
 import com.example.studymind_frontend.ui.components.InlineNoticeBanner
 import com.example.studymind_frontend.ui.components.NoticeTone
@@ -30,6 +33,13 @@ fun GenerateQuizBottomSheet(
     var pageFromText by remember { mutableStateOf("") }
     var pageToText by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf<String?>(null) }
+    var fromFieldError by remember { mutableStateOf(false) }
+    var toFieldError by remember { mutableStateOf(false) }
+
+    val fromVal = pageFromText.toIntOrNull()
+    val toVal = pageToText.toIntOrNull()
+    val liveFromOutOfRange = showPageRange && totalPages != null && fromVal != null && fromVal > totalPages
+    val liveToOutOfRange = showPageRange && totalPages != null && toVal != null && toVal > totalPages
 
     ModalBottomSheet(
         onDismissRequest = { if (!isGenerating) onDismiss() },
@@ -56,7 +66,12 @@ fun GenerateQuizBottomSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            val displayError = localError ?: errorMessage
+            val liveRangeError = when {
+                liveFromOutOfRange -> "Trang bắt đầu ($fromVal) vượt quá tổng số trang của tài liệu ($totalPages trang)."
+                liveToOutOfRange -> "Trang kết thúc ($toVal) vượt quá tổng số trang của tài liệu ($totalPages trang)."
+                else -> null
+            }
+            val displayError = liveRangeError ?: localError ?: errorMessage
             if (!displayError.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(spacing.sm))
                 InlineNoticeBanner(message = displayError, tone = NoticeTone.ERROR)
@@ -92,8 +107,32 @@ fun GenerateQuizBottomSheet(
 
             if (showPageRange) {
                 Spacer(modifier = Modifier.height(spacing.md))
-                Text("Khoảng trang (tùy chọn)", style = MaterialTheme.typography.labelLarge)
-                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Khoảng trang${totalPages?.let { " (1–$it)" } ?: ""}",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    if (totalPages != null && totalPages >= 1) {
+                        TextButton(
+                            onClick = {
+                                pageFromText = "1"
+                                pageToText = totalPages.toString()
+                                localError = null
+                                fromFieldError = false
+                                toFieldError = false
+                            },
+                            enabled = !isGenerating,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text("Toàn bộ (1–$totalPages)", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(spacing.sm)
@@ -103,8 +142,10 @@ fun GenerateQuizBottomSheet(
                         onValueChange = {
                             pageFromText = it.filter(Char::isDigit).take(4)
                             localError = null
+                            fromFieldError = false
                         },
                         enabled = !isGenerating,
+                        isError = fromFieldError || liveFromOutOfRange,
                         label = { Text("Từ trang") },
                         placeholder = { Text("1") },
                         singleLine = true,
@@ -117,8 +158,10 @@ fun GenerateQuizBottomSheet(
                         onValueChange = {
                             pageToText = it.filter(Char::isDigit).take(4)
                             localError = null
+                            toFieldError = false
                         },
                         enabled = !isGenerating,
+                        isError = toFieldError || liveToOutOfRange,
                         label = { Text("Đến trang") },
                         placeholder = { Text(totalPages?.toString() ?: "Cuối") },
                         singleLine = true,
@@ -132,21 +175,26 @@ fun GenerateQuizBottomSheet(
             Spacer(modifier = Modifier.height(spacing.lg))
             Button(
                 onClick = {
-                    val from = pageFromText.toIntOrNull()
-                    val to = pageToText.toIntOrNull()
-                    if (from != null && from < 1) {
-                        localError = "Trang bắt đầu phải >= 1."
-                        return@Button
+                    when (
+                        val validation = validateDocumentPageRange(
+                            pageFromText = pageFromText,
+                            pageToText = pageToText,
+                            totalPages = totalPages,
+                            required = showPageRange
+                        )
+                    ) {
+                        is PageRangeValidationResult.Invalid -> {
+                            localError = validation.message
+                            fromFieldError = validation.fromError
+                            toFieldError = validation.toError
+                        }
+                        is PageRangeValidationResult.Valid -> {
+                            localError = null
+                            fromFieldError = false
+                            toFieldError = false
+                            onConfirm(questionCount, difficulty, validation.pageFrom, validation.pageTo)
+                        }
                     }
-                    if (to != null && to < 1) {
-                        localError = "Trang kết thúc phải >= 1."
-                        return@Button
-                    }
-                    if (from != null && to != null && from > to) {
-                        localError = "Trang bắt đầu phải nhỏ hơn hoặc bằng trang kết thúc."
-                        return@Button
-                    }
-                    onConfirm(questionCount, difficulty, from, to)
                 },
                 enabled = !isGenerating,
                 shape = MaterialTheme.shapes.medium,

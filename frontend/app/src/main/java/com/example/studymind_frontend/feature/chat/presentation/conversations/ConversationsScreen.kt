@@ -11,12 +11,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -55,6 +55,7 @@ import com.example.studymind_frontend.ui.components.ShimmerListPlaceholder
 import com.example.studymind_frontend.ui.components.StateFeedbackView
 import com.example.studymind_frontend.ui.components.StudyMindSearchBar
 import com.example.studymind_frontend.ui.components.StudyMindTopBar
+import com.example.studymind_frontend.ui.components.TopBarActionIconButton
 import com.example.studymind_frontend.ui.theme.StudyMindThemeDefaults
 
 /**
@@ -97,13 +98,15 @@ fun ConversationsScreen(
             StudyMindTopBar(
                 title = "Hội thoại",
                 actions = {
-                    Box {
-                        IconButton(onClick = { showSortMenu = true }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Sort,
-                                contentDescription = "Sắp xếp hội thoại"
-                            )
-                        }
+                    Box(modifier = Modifier.padding(end = 6.dp)) {
+                        val isCustomSort = uiState.sortOption != ConversationSortOption.UPDATED_DESC
+                        TopBarActionIconButton(
+                            tooltip = "Sắp xếp hội thoại",
+                            icon = Icons.Rounded.Tune,
+                            active = isCustomSort,
+                            showBadge = isCustomSort,
+                            onClick = { showSortMenu = true }
+                        )
                         DropdownMenu(
                             expanded = showSortMenu,
                             onDismissRequest = { showSortMenu = false }

@@ -28,23 +28,14 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.NoteAlt
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -90,6 +81,7 @@ import com.example.studymind_frontend.ui.components.StateFeedbackView
 import com.example.studymind_frontend.ui.components.StudyMindSearchBar
 import com.example.studymind_frontend.ui.components.StudyMindTopBar
 import com.example.studymind_frontend.ui.components.SubjectFilterChip
+import com.example.studymind_frontend.ui.components.TopBarActionIconButton
 import com.example.studymind_frontend.ui.theme.StudyMindThemeDefaults
 
 /**
@@ -230,19 +222,19 @@ fun LibraryScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(end = 6.dp)
                     ) {
-                        LibraryTopBarActionIcon(
+                        TopBarActionIconButton(
                             tooltip = "Sổ tay ghi chú",
                             icon = Icons.Rounded.NoteAlt,
                             active = false,
                             onClick = onOpenNotes
                         )
-                        LibraryTopBarActionIcon(
+                        TopBarActionIconButton(
                             tooltip = "Quản lý môn học",
                             icon = Icons.Rounded.CollectionsBookmark,
                             active = false,
                             onClick = onOpenSubjects
                         )
-                        LibraryTopBarActionIcon(
+                        TopBarActionIconButton(
                             tooltip = "Lọc và sắp xếp",
                             icon = Icons.Rounded.Tune,
                             active = uiState.query.hasActiveFilterOrSort,
@@ -624,53 +616,6 @@ private fun LibraryDocumentsBody(
                     }
                     else -> Unit
                 }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun LibraryTopBarActionIcon(
-    tooltip: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    active: Boolean,
-    showBadge: Boolean = false,
-    onClick: () -> Unit
-) {
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-        tooltip = { PlainTooltip { Text(tooltip) } },
-        state = rememberTooltipState()
-    ) {
-        FilledTonalIconButton(
-            onClick = onClick,
-            modifier = Modifier.size(38.dp),
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = if (active) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                },
-                contentColor = if (active) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-            )
-        ) {
-            BadgedBox(
-                badge = {
-                    if (showBadge) {
-                        Badge(containerColor = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = tooltip,
-                    modifier = Modifier.size(20.dp)
-                )
             }
         }
     }
