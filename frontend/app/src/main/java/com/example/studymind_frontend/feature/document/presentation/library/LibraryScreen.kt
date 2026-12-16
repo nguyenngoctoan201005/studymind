@@ -70,6 +70,7 @@ import androidx.paging.compose.itemKey
 import com.example.studymind_frontend.feature.chat.presentation.components.CreateConversationSheetHost
 import com.example.studymind_frontend.feature.chat.presentation.components.CreateConversationViewModel
 import com.example.studymind_frontend.feature.document.domain.model.DocumentItem
+import com.example.studymind_frontend.feature.document.domain.model.DocumentSourceFormat
 import com.example.studymind_frontend.feature.document.domain.model.DocumentStatus
 import com.example.studymind_frontend.feature.document.domain.model.SubjectFilter
 import com.example.studymind_frontend.feature.document.presentation.components.AssignSubjectBottomSheet
@@ -676,7 +677,9 @@ private fun LibraryTopBarActionIcon(
 }
 
 private fun resolvePdfFileFromUri(context: Context, uri: Uri): SelectedPdfFile {
-    var displayName = "document.pdf"
+    val mimeType = context.contentResolver.getType(uri)
+    val defaultExt = (DocumentSourceFormat.fromMimeType(mimeType) ?: DocumentSourceFormat.PDF).extension
+    var displayName = "document$defaultExt"
     var sizeBytes = -1L
 
     context.contentResolver.query(
@@ -698,7 +701,6 @@ private fun resolvePdfFileFromUri(context: Context, uri: Uri): SelectedPdfFile {
         }
     }
 
-    val mimeType = context.contentResolver.getType(uri)
     return SelectedPdfFile(
         uri = uri,
         fileName = displayName,

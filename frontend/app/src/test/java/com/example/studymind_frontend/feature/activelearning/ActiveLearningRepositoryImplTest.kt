@@ -145,6 +145,8 @@ class ActiveLearningRepositoryImplTest {
                         MockResponse().setResponseCode(200).setBody(SAMPLE_QUIZ_CHECK)
                     request.method == "POST" && path == "/api/v1/quizzes/quiz-1/attempts" ->
                         MockResponse().setResponseCode(201).setBody(SAMPLE_QUIZ_ATTEMPT_START)
+                    request.method == "GET" && path == "/api/v1/quizzes/quiz-1/attempts" ->
+                        MockResponse().setResponseCode(200).setBody(SAMPLE_QUIZ_ATTEMPT_LIST)
                     request.method == "POST" && path == "/api/v1/quizzes/attempts/att-1/submit" -> {
                         submitBody = request.body.readUtf8()
                         MockResponse().setResponseCode(200).setBody(SAMPLE_QUIZ_ATTEMPT_RESULT)
@@ -191,6 +193,10 @@ class ActiveLearningRepositoryImplTest {
         val attempt = (quizRepository.startAttempt("quiz-1") as AppResult.Success).data
         assertEquals("att-1", attempt.id)
 
+        val attempts = (quizRepository.listQuizAttempts("quiz-1") as AppResult.Success).data
+        assertEquals(1, attempts.size)
+        assertEquals("att-1", attempts.first().id)
+
         val result = (quizRepository.submitAttempt(
             attemptId = "att-1",
             answers = mapOf("q-1" to 0, "q-2" to 1),
@@ -232,6 +238,8 @@ class ActiveLearningRepositoryImplTest {
                         MockResponse().setResponseCode(200).setBody(SAMPLE_DECK_LIST)
                     request.method == "GET" && path == "/api/v1/flashcards/decks/deck-1" ->
                         MockResponse().setResponseCode(200).setBody(SAMPLE_DECK_DETAIL)
+                    request.method == "PATCH" && path == "/api/v1/flashcards/decks/deck-1" ->
+                        MockResponse().setResponseCode(200).setBody(SAMPLE_DECK_DETAIL)
                     request.method == "POST" && path == "/api/v1/flashcards/decks/deck-1/cards" ->
                         MockResponse().setResponseCode(201).setBody(SAMPLE_CARD)
                     request.method == "PATCH" && path == "/api/v1/flashcards/cards/card-1" ->
@@ -268,6 +276,9 @@ class ActiveLearningRepositoryImplTest {
 
         val detail = (flashcardRepository.getDeckDetail("deck-1") as AppResult.Success).data
         assertEquals(1L, detail.totalCards)
+
+        val updatedDeck = (flashcardRepository.updateDeck("deck-1", "Bộ thẻ mới", "Mô tả mới") as AppResult.Success).data
+        assertEquals("deck-1", updatedDeck.id)
 
         val added = (flashcardRepository.addCard("deck-1", "Mặt trước", "Mặt sau", "Gợi ý", "doc-1", 2) as AppResult.Success).data
         assertEquals("card-1", added.id)
@@ -412,6 +423,27 @@ class ActiveLearningRepositoryImplTest {
                 "status": "IN_PROGRESS",
                 "startedAt": "2026-12-12T10:05:00Z"
               }
+            }
+        """.trimIndent()
+
+        private val SAMPLE_QUIZ_ATTEMPT_LIST = """
+            {
+              "success": true,
+              "message": "OK",
+              "data": [
+                {
+                  "id": "att-1",
+                  "quizId": "quiz-1",
+                  "quizTitle": "Quiz OS",
+                  "score": 50.0,
+                  "totalQuestions": 2,
+                  "correctCount": 1,
+                  "durationSeconds": 42,
+                  "status": "COMPLETED",
+                  "startedAt": "2026-12-12T10:05:00Z",
+                  "completedAt": "2026-12-12T10:05:42Z"
+                }
+              ]
             }
         """.trimIndent()
 

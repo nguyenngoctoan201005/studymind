@@ -113,17 +113,17 @@ object UiErrorMapper {
             ApiErrorCode.DOCUMENT_SUMMARY_EMPTY ->
                 "Tài liệu chưa có dữ liệu văn bản để tóm tắt."
             ApiErrorCode.PDF_EMPTY_CONTENT ->
-                "PDF chỉ chứa ảnh hoặc bản scan, hiện chưa hỗ trợ OCR. Hãy dùng file PDF có thể chọn chữ."
+                "Tài liệu không có văn bản có thể trích xuất (có thể chỉ chứa ảnh/bản scan, chưa hỗ trợ OCR)."
             ApiErrorCode.PDF_EXTRACTION_ERROR ->
-                "Không thể trích xuất văn bản từ file PDF này (có thể file bị mã hóa hoặc vượt giới hạn trang)."
+                "Không thể trích xuất văn bản từ tài liệu này (có thể tệp bị mã hóa, hỏng hoặc vượt giới hạn trang)."
             ApiErrorCode.FILE_NOT_FOUND ->
-                "Không tìm thấy tệp PDF gốc trên máy chủ."
+                "Không tìm thấy tệp tài liệu gốc trên máy chủ."
             ApiErrorCode.EMPTY_FILE ->
                 "Tệp tải lên đang trống."
             ApiErrorCode.INVALID_PDF_FILE ->
-                "Tệp không phải định dạng PDF hợp lệ hoặc đã bị hỏng."
+                "Tệp tài liệu không hợp lệ hoặc đã bị hỏng."
             ApiErrorCode.UNSUPPORTED_FILE_TYPE ->
-                "Chỉ hỗ trợ tải lên tệp định dạng PDF (.pdf)."
+                "Chỉ hỗ trợ tải lên tệp định dạng PDF (.pdf), PowerPoint (.pptx) hoặc Word (.docx)."
             ApiErrorCode.INVALID_FILE_PATH,
             ApiErrorCode.STORAGE_ERROR ->
                 "Lỗi lưu trữ tệp trên máy chủ. Vui lòng thử lại."

@@ -33,6 +33,8 @@ interface QuizRepository {
 
     suspend fun startAttempt(quizId: String): AppResult<QuizAttemptSummary>
 
+    suspend fun listQuizAttempts(quizId: String): AppResult<List<QuizAttemptSummary>>
+
     suspend fun submitAttempt(
         attemptId: String,
         answers: Map<String, Int?>,

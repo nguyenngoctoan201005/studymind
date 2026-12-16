@@ -261,7 +261,7 @@ class ChatRepositoryImpl @Inject constructor(
                             emit(
                                 ChatStreamEvent.Error(
                                     AppError.Api(
-                                        httpStatus = 500,
+                                        httpStatus = err?.status ?: 500,
                                         errorCode = ApiErrorCode.fromCode(err?.code),
                                         rawCode = err?.code,
                                         rawMessage = err?.message ?: "Không thể tạo phản hồi AI."
@@ -333,7 +333,8 @@ class ChatRepositoryImpl @Inject constructor(
     @Serializable
     private data class SseErrorPayload(
         val code: String? = null,
-        val message: String? = null
+        val message: String? = null,
+        val status: Int? = null
     )
 
     override suspend fun regenerateMessage(messageId: String): AppResult<ChatMessage> =

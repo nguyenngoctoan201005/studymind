@@ -27,6 +27,17 @@ enum class DocumentSourceFormat(
     companion object {
         fun fromRaw(raw: String?): DocumentSourceFormat =
             entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: PDF
+
+        fun fromFileName(fileName: String?): DocumentSourceFormat? {
+            val lower = fileName?.trim()?.lowercase().orEmpty()
+            return entries.firstOrNull { lower.endsWith(it.extension) }
+        }
+
+        fun fromMimeType(mimeType: String?): DocumentSourceFormat? {
+            val normalized = mimeType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+            if (normalized.isEmpty()) return null
+            return entries.firstOrNull { it.mimeType.equals(normalized, ignoreCase = true) }
+        }
     }
 }
 

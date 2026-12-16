@@ -20,7 +20,7 @@ Tất cả endpoint bắt buộc **Bearer JWT** và kiểm tra quyền sở hữ
 | `POST` | `/api/v1/conversations` | Hỗ trợ `documentIds: [UUID, ...]` (tối đa `max-documents-per-conversation = 10`) và giữ nguyên hỗ trợ `documentId` đơn lẻ |
 | `GET` | `/api/v1/conversations` | Trả `documentIds` và `documents` đầy đủ (nạp batch `GROUP BY`/`IN` không N+1), giữ `documentId`/`document` cho tương thích cũ |
 | `GET` | `/api/v1/conversations/{id}` | Trả danh sách `documents` & `documentIds` liên kết (rỗng nếu các tài liệu đã bị xóa) |
-| `POST` | `/api/v1/conversations/{id}/messages` | Hỏi đáp RAG trên tất cả tài liệu `READY` đang liên kết, sinh citation từ nhiều tài liệu |
+| `POST` | `/api/v1/conversations/{id}/messages` & `/messages/stream` | Hỏi đáp RAG (REST & SSE streaming) trên tất cả tài liệu `READY` đang liên kết, sinh citation từ nhiều tài liệu |
 | `POST` | `/api/v1/messages/{id}/regenerate` | Tạo lại câu trả lời `ASSISTANT` gần nhất theo phạm vi tài liệu hiện tại của hội thoại |
 
 ---
@@ -66,10 +66,10 @@ Tất cả endpoint bắt buộc **Bearer JWT** và kiểm tra quyền sở hữ
    - `MUST`: `user_id == currentUserId`
    - `MUST`: `Filter(SHOULD: [ (document_id == d1 AND processing_version == v1), (document_id == d2 AND processing_version == v2), ... ])`
    - Tận dụng trực tiếp 3 payload index hiện có (`user_id`, `document_id`, `processing_version`), kèm bước xác minh defense-in-depth trên từng point trả về.
-3. **Xếp hạng & giới hạn ngữ cảnh:**
-   - Gộp toàn bộ kết quả, loại trùng `pointId`, xếp hạng toàn cục theo `score DESC`, áp dụng `topK = 5`, `similarityThreshold = 0.35` và trần cứng `maxContextCharacters = 12000`.
+3. **Xếp hạng, Hybrid Scoring & giới hạn ngữ cảnh:**
+   - Gộp toàn bộ kết quả ứng viên (`candidateTopK = 20`), loại trùng `pointId`, áp dụng Hybrid Vector + Lexical Scoring (`lexicalWeight = 0.18`), Lexical Rescue (`lexicalRescueThreshold = 0.20`), Neighbor Chunk Expansion (`maxNeighborExpansionChunks = 3`), chọn `topK = 8` với ngưỡng chính `similarityThreshold = 0.35` và trần cứng `maxContextCharacters = 18000`.
    - Prompt gắn rõ `[Nguồn #i | Tài liệu: <title> | Trang <page>]` để LLM đối chiếu/so sánh chính xác từng tài liệu.
-4. **Không tăng số lần gọi LLM:** Luôn chỉ gọi OpenRouter **1 lần** mỗi câu hỏi bất kể số lượng tài liệu liên kết (`maxTokens = 1024`). Khi không có chunk nào đạt ngưỡng → trả câu fallback an toàn mà không gọi OpenRouter.
+4. **Kiểm soát số lần gọi LLM:** Gọi OpenRouter **1 lần** để sinh câu trả lời chính (`maxTokens = 2048`) bất kể số lượng tài liệu liên kết (có thể thêm 1 lượt gọi nhẹ cho **Query Rewriting** khi `RAG_QUERY_REWRITING_ENABLED=true` trên câu hỏi nối tiếp). Khi không có chunk nào đạt ngưỡng → trả câu fallback an toàn mà không gọi OpenRouter.
 5. **Xác minh phạm vi trước khi lưu (Scope Drift Guard):**
    - Trước khi commit `USER`/`ASSISTANT`/`MessageSource`, khóa dòng `ChatSession` (`PESSIMISTIC_WRITE`) và kiểm tra lại tập `(documentId -> processingVersion)` của các tài liệu `READY` hiện tại; nếu thay đổi trong lúc AI đang chạy → trả `409 CHAT_409_SCOPE_CHANGED` và không lưu dữ liệu lỗi thời.
    - Nếu 1 số tài liệu bị xóa/không còn `READY`, hệ thống tự động lọc và tiếp tục dùng các tài liệu `READY` còn lại; chỉ khi không còn tài liệu `READY` nào mới trả `409 CHAT_409_DOCUMENT_UNAVAILABLE`.

@@ -35,6 +35,7 @@ fun FlashcardDeckDetailScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val spacing = StudyMindThemeDefaults.spacing
     var showAddCardDialog by remember { mutableStateOf(false) }
+    var showEditDeckDialog by remember { mutableStateOf(false) }
     var editingCard by remember { mutableStateOf<FlashcardItem?>(null) }
 
     LaunchedEffect(viewModel) {
@@ -52,7 +53,17 @@ fun FlashcardDeckDetailScreen(
             StudyMindTopBar(
                 title = deck?.title ?: "Bộ thẻ Flashcards",
                 subtitle = deck?.let { "${it.totalCards} thẻ • ${it.dueCards} đến hạn" },
-                onNavigateBack = onNavigateBack
+                onNavigateBack = onNavigateBack,
+                actions = {
+                    if (deck != null) {
+                        IconButton(onClick = { showEditDeckDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Sửa bộ thẻ"
+                            )
+                        }
+                    }
+                }
             )
         },
         floatingActionButton = {
@@ -228,6 +239,19 @@ fun FlashcardDeckDetailScreen(
         )
     }
 
+    if (showEditDeckDialog && deck != null) {
+        DeckEditorDialog(
+            initialTitle = deck.title,
+            initialDescription = deck.description.orEmpty(),
+            isSubmitting = uiState.isSubmittingCard,
+            onConfirm = { title, description ->
+                showEditDeckDialog = false
+                viewModel.onUpdateDeck(title, description)
+            },
+            onDismiss = { showEditDeckDialog = false }
+        )
+    }
+
     editingCard?.let { card ->
         FlashcardEditorDialog(
             dialogTitle = "Sửa thẻ ghi nhớ",
@@ -293,6 +317,50 @@ private fun FlashcardEditorDialog(
                 onClick = { onConfirm(front, back, hint.ifBlank { null }) },
                 enabled = front.isNotBlank() && back.isNotBlank() && !isSubmitting
             ) { Text(confirmLabel) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Hủy") }
+        }
+    )
+}
+
+@Composable
+private fun DeckEditorDialog(
+    initialTitle: String,
+    initialDescription: String,
+    isSubmitting: Boolean,
+    onConfirm: (title: String, description: String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var title by remember(initialTitle) { mutableStateOf(initialTitle) }
+    var description by remember(initialDescription) { mutableStateOf(initialDescription) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sửa bộ thẻ Flashcards") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Tên bộ thẻ") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Mô tả (tùy chọn)") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(title, description.ifBlank { null }) },
+                enabled = title.isNotBlank() && !isSubmitting
+            ) { Text("Lưu") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Hủy") }

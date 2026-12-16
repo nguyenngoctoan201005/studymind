@@ -268,6 +268,7 @@ private class StubFlashcardRepository : FlashcardRepository {
     override suspend fun listDecks(documentId: String?, subjectId: String?, page: Int, size: Int) = AppResult.Success(emptyList<FlashcardDeckSummary>())
     override suspend fun getDeckDetail(deckId: String) = AppResult.Error(AppError.Unknown())
     override suspend fun createDeck(title: String, description: String?, documentId: String?, subjectId: String?) = AppResult.Error(AppError.Unknown())
+    override suspend fun updateDeck(deckId: String, title: String?, description: String?) = AppResult.Error(AppError.Unknown())
     override suspend fun generateDeck(documentId: String?, subjectId: String?, title: String?, cardCount: Int, pageFrom: Int?, pageTo: Int?) = AppResult.Error(AppError.Unknown())
     override suspend fun createFromMessage(messageId: String, deckId: String?, maxCards: Int) = AppResult.Error(AppError.Unknown())
     override suspend fun deleteDeck(deckId: String) = AppResult.Success(Unit)
@@ -285,6 +286,7 @@ private class StubQuizRepository : QuizRepository {
     override suspend fun generateQuiz(documentId: String?, subjectId: String?, title: String?, questionCount: Int, difficulty: QuizDifficulty, pageFrom: Int?, pageTo: Int?) = AppResult.Error(AppError.Unknown())
     override suspend fun deleteQuiz(quizId: String) = AppResult.Success(Unit)
     override suspend fun startAttempt(quizId: String) = AppResult.Error(AppError.Unknown())
+    override suspend fun listQuizAttempts(quizId: String) = AppResult.Success(emptyList<QuizAttemptSummary>())
     override suspend fun submitAttempt(attemptId: String, answers: Map<String, Int?>, durationSeconds: Int) = AppResult.Error(AppError.Unknown())
     override suspend fun getAttemptResult(attemptId: String) = AppResult.Error(AppError.Unknown())
     override suspend fun listWrongQuestions(documentId: String?, subjectId: String?, limit: Int) = AppResult.Success(

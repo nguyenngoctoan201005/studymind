@@ -19,6 +19,7 @@ Tài liệu đặc tả 5 REST API thuộc nhóm **Conversation Management** (`/
 {
   "id": "5c14f8a0-38d1-4a7e-9c2d-84a22b1946f1",
   "title": "Ôn tập Giải tích 1",
+  "studyMode": "QA",
   "documentId": "8d4c73b0-1b2c-4f25-9a21-5f4c8c9e0b11",
   "document": {
     "id": "8d4c73b0-1b2c-4f25-9a21-5f4c8c9e0b11",
@@ -58,12 +59,14 @@ Tài liệu đặc tả 5 REST API thuộc nhóm **Conversation Management** (`/
 - **Request Body (`CreateChatSessionRequest`):**
   ```json
   {
-    "documentId": "8d4c73b0-1b2c-4f25-9a21-5f4c8c9e0b11",
-    "title": "Ôn tập Chương 1"
+    "documentIds": ["8d4c73b0-1b2c-4f25-9a21-5f4c8c9e0b11"],
+    "title": "Ôn tập Chương 1",
+    "studyMode": "QA"
   }
   ```
-  - `documentId` *(bắt buộc, UUID)*: Tài liệu thuộc người dùng hiện tại và phải ở trạng thái `READY`.
+  - `documentIds` *(hoặc `documentId` đơn lẻ, bắt buộc có ít nhất 1 UUID, tối đa 10)*: Tài liệu thuộc người dùng hiện tại và phải ở trạng thái `READY`.
   - `title` *(tùy chọn, tối đa 255 ký tự)*: Nếu bỏ trống hoặc chỉ gồm khoảng trắng, hệ thống tự dùng tiêu đề tài liệu liên kết (fallback `"Cuộc trò chuyện mới"`).
+  - `studyMode` *(tùy chọn, mặc định `QA`)*: `QA`, `SOCRATIC`, `FEYNMAN`, `EXAM_DRILL`.
 - **Response:** `201 Created` + header `Location: /api/v1/conversations/{id}` + `ApiResponse<ChatSessionResponse>`.
 - **Mã lỗi:**
   - `400 COMMON_400_VALIDATION`: Thiếu `documentId` hoặc `title` vượt 255 ký tự.
@@ -93,16 +96,17 @@ Tài liệu đặc tả 5 REST API thuộc nhóm **Conversation Management** (`/
 
 ---
 
-### 3.4. Đổi tên cuộc hội thoại
+### 3.4. Cập nhật cuộc hội thoại (đổi tên / chế độ học)
 - **Endpoint:** `PATCH /api/v1/conversations/{id}`
 - **Request Body (`UpdateChatSessionRequest`):**
   ```json
   {
-    "title": "Ôn tập Chương 1 & 2"
+    "title": "Ôn tập Chương 1 & 2",
+    "studyMode": "SOCRATIC"
   }
   ```
 - **Quy tắc:**
-  - Chỉ cho phép cập nhật `title` (không rỗng sau khi trim, độ dài `1..255` theo `ck_chat_sessions_title`).
+  - Cho phép cập nhật `title` (nếu truyền thì không rỗng sau khi trim, độ dài `1..255` theo `ck_chat_sessions_title`) và/hoặc `studyMode` (`QA`, `SOCRATIC`, `FEYNMAN`, `EXAM_DRILL`).
   - Mọi trường ngoài danh sách cho phép (`userId`, `documentId`, `id`, ...) đều bị bỏ qua để chống Mass Assignment.
 - **Response:** `200 OK` + `ApiResponse<ChatSessionResponse>`.
 - **Mã lỗi:** `400 COMMON_400_VALIDATION`, `401`, `404 CHAT_404`.

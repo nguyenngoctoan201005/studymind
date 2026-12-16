@@ -257,7 +257,11 @@ class LiveBackendStage4IntegrationTest {
         val sessionManager = SessionManager(tokenStorage, pdfCache)
         val downloadsDir = File(requireNotNull(tempDir), "downloads").apply { mkdirs() }
         val deviceSaver = object : PdfDeviceSaver {
-            override fun savePdfStream(fileName: String, inputStream: InputStream): DownloadedPdfResult {
+            override fun savePdfStream(
+                fileName: String,
+                inputStream: InputStream,
+                mimeType: String
+            ): DownloadedPdfResult {
                 val out = File(downloadsDir, fileName)
                 val bytes = inputStream.readBytes()
                 out.writeBytes(bytes)

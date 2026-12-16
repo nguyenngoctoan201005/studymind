@@ -21,6 +21,16 @@ enum class QuizQuestionType {
     }
 }
 
+enum class QuizAttemptStatus {
+    IN_PROGRESS,
+    COMPLETED;
+
+    companion object {
+        fun fromRaw(raw: String?): QuizAttemptStatus =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: IN_PROGRESS
+    }
+}
+
 data class QuizSummary(
     val id: String,
     val title: String,
@@ -76,7 +86,10 @@ data class QuizAttemptSummary(
     val status: String,
     val startedAt: String,
     val completedAt: String?
-)
+) {
+    val attemptStatus: QuizAttemptStatus
+        get() = QuizAttemptStatus.fromRaw(status)
+}
 
 data class QuizAnswerReview(
     val questionId: String,
@@ -106,7 +119,10 @@ data class QuizAttemptResult(
     val startedAt: String,
     val completedAt: String?,
     val answers: List<QuizAnswerReview>
-)
+) {
+    val attemptStatus: QuizAttemptStatus
+        get() = QuizAttemptStatus.fromRaw(status)
+}
 
 data class WrongQuestionItem(
     val questionId: String,

@@ -25,6 +25,12 @@ interface FlashcardRepository {
         subjectId: String? = null
     ): AppResult<FlashcardDeckDetail>
 
+    suspend fun updateDeck(
+        deckId: String,
+        title: String? = null,
+        description: String? = null
+    ): AppResult<FlashcardDeckDetail>
+
     suspend fun generateDeck(
         documentId: String? = null,
         subjectId: String? = null,

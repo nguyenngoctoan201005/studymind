@@ -11,6 +11,12 @@ data class CreateFlashcardDeckRequestDto(
 )
 
 @Serializable
+data class UpdateFlashcardDeckRequestDto(
+    val title: String? = null,
+    val description: String? = null
+)
+
+@Serializable
 data class GenerateFlashcardDeckRequestDto(
     val documentId: String? = null,
     val subjectId: String? = null,

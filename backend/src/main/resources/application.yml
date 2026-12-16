@@ -45,7 +45,7 @@ spring:
     openai:
       base-url: https://openrouter.ai/api/v1
       api-key: ${OPENROUTER_API_KEY:}
-      timeout: ${OPENROUTER_TIMEOUT:60s}
+      timeout: ${OPENROUTER_TIMEOUT:90s}
       max-retries: 2
       chat:
         api: chat-completions

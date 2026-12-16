@@ -115,6 +115,22 @@ class Stage4ParsersAndCacheTest {
         val header = """attachment; filename="fallback.pdf"; filename*=UTF-8''Gi%C3%A1o%20tr%C3%ACnh%20OOP.pdf"""
         val fileName = ContentDispositionParser.extractFileName(header, "default.pdf")
         assertEquals("Giáo trình OOP.pdf", fileName)
+
+        val pptxHeader = """attachment; filename="slides.pptx"; filename*=UTF-8''B%C3%A0i%20tr%C3%ACnh%20b%C3%A0y.pptx"""
+        val pptxName = ContentDispositionParser.extractFileName(
+            contentDisposition = pptxHeader,
+            fallback = "slides.pptx",
+            contentType = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        )
+        assertEquals("Bài trình bày.pptx", pptxName)
+
+        val docxHeader = """attachment; filename="notes.docx"; filename*=UTF-8''%C4%90%E1%BB%81%20c%C6%B0%C6%A1ng.docx"""
+        val docxName = ContentDispositionParser.extractFileName(
+            contentDisposition = docxHeader,
+            fallback = "notes.docx",
+            contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+        assertEquals("Đề cương.docx", docxName)
     }
 
     @Test

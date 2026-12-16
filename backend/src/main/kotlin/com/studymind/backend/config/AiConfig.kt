@@ -15,7 +15,7 @@ class OpenRouterProperties(
     val baseUrl: String = "https://openrouter.ai/api/v1",
     val apiKey: String = "",
     val model: String = "",
-    val timeout: Duration = Duration.ofSeconds(60),
+    val timeout: Duration = Duration.ofSeconds(90),
     val maxTokens: Int = 2048,
     val temperature: Double = 0.2,
     val reasoningEffort: String = "",
@@ -59,20 +59,30 @@ class ProductionConfigValidator(
         }
 
         val dbPassword = environment.getProperty("spring.datasource.password").orEmpty()
-        require(dbPassword.isNotBlank() && dbPassword != "studymind123") {
+        require(
+            dbPassword.isNotBlank() &&
+                dbPassword != "studymind123" &&
+                dbPassword != "change_me_strong_db_password"
+        ) {
             "Production profile requires a non-default DB_PASSWORD environment variable"
         }
 
         val chatProvider = environment.getProperty("spring.ai.model.chat").orEmpty()
-        if (chatProvider.equals("openai", ignoreCase = true)) {
-            val apiKey = environment.getProperty("spring.ai.openai.api-key").orEmpty()
-            val model = environment.getProperty("spring.ai.openai.chat.model").orEmpty()
-            require(apiKey.isNotBlank()) {
-                "Production profile with OpenRouter chat enabled requires OPENROUTER_API_KEY"
-            }
-            require(model.isNotBlank()) {
-                "Production profile with OpenRouter chat enabled requires OPENROUTER_MODEL"
-            }
+        val apiKey = if (chatProvider.equals("openai", ignoreCase = true)) {
+            environment.getProperty("spring.ai.openai.api-key").orEmpty()
+        } else {
+            environment.getProperty("app.ai.openrouter.api-key").orEmpty()
+        }
+        val model = if (chatProvider.equals("openai", ignoreCase = true)) {
+            environment.getProperty("spring.ai.openai.chat.model").orEmpty()
+        } else {
+            environment.getProperty("app.ai.openrouter.model").orEmpty()
+        }
+        require(apiKey.isNotBlank() && apiKey != "replace_with_openrouter_api_key") {
+            "Production profile requires a valid OPENROUTER_API_KEY environment variable"
+        }
+        require(model.isNotBlank()) {
+            "Production profile requires a non-blank OPENROUTER_MODEL environment variable"
         }
     }
 }

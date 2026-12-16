@@ -46,13 +46,13 @@ import java.util.UUID
 
 @RestController
 @RequestMapping("/api/v1/documents")
-@Tag(name = "Documents", description = "PDF document upload, listing, metadata, preview, download, processing, status, and deletion")
+@Tag(name = "Documents", description = "Document (PDF, PPTX, DOCX) upload, listing, metadata, pages, preview, download, processing, status, and deletion")
 class DocumentController(
     private val documentService: DocumentService,
     private val documentProcessingService: DocumentProcessingService
 ) {
     @PostMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
-    @Operation(summary = "Upload a single PDF document")
+    @Operation(summary = "Upload a single document (PDF, PPTX, or DOCX)")
     fun uploadDocument(
         @AuthenticationPrincipal principal: SecurityUser,
         @RequestPart("file") file: MultipartFile,
@@ -152,7 +152,7 @@ class DocumentController(
     }
 
     @PatchMapping("/{id}/reading-progress")
-    @Operation(summary = "Update the user's PDF reading progress (lastReadPage, maxReadPage, lastOpenedAt)")
+    @Operation(summary = "Update the user's document reading progress (lastReadPage, maxReadPage, lastOpenedAt)")
     fun updateReadingProgress(
         @AuthenticationPrincipal principal: SecurityUser,
         @PathVariable id: UUID,
@@ -165,14 +165,14 @@ class DocumentController(
     }
 
     @GetMapping("/{id}/preview")
-    @Operation(summary = "Stream an owned PDF document inline for preview (supports HTTP byte ranges)")
+    @Operation(summary = "Stream an owned document (PDF, PPTX, DOCX) inline with its original content type (supports HTTP byte ranges)")
     fun previewDocument(
         @AuthenticationPrincipal principal: SecurityUser,
         @PathVariable id: UUID,
         @RequestHeader(name = HttpHeaders.RANGE, required = false) rangeHeader: String?
     ): ResponseEntity<Resource> {
         val fileDownload = documentService.loadDocumentFile(principal.id, id)
-        return buildPdfFileResponse(
+        return buildFileResponse(
             fileDownload = fileDownload,
             dispositionType = "inline",
             rangeHeader = rangeHeader
@@ -180,13 +180,13 @@ class DocumentController(
     }
 
     @GetMapping("/{id}/download")
-    @Operation(summary = "Download an owned PDF document as an attachment")
+    @Operation(summary = "Download an owned document (PDF, PPTX, DOCX) as an attachment with its original file name and content type")
     fun downloadDocument(
         @AuthenticationPrincipal principal: SecurityUser,
         @PathVariable id: UUID
     ): ResponseEntity<Resource> {
         val fileDownload = documentService.loadDocumentFile(principal.id, id)
-        return buildPdfFileResponse(
+        return buildFileResponse(
             fileDownload = fileDownload,
             dispositionType = "attachment",
             rangeHeader = null
@@ -230,7 +230,7 @@ class DocumentController(
     }
 
     @DeleteMapping("/{id}")
-    @Operation(summary = "Delete an owned document and its stored PDF file")
+    @Operation(summary = "Delete an owned document, its stored file, and indexed vectors")
     fun deleteDocument(
         @AuthenticationPrincipal principal: SecurityUser,
         @PathVariable id: UUID
@@ -239,7 +239,7 @@ class DocumentController(
         return ResponseEntity.noContent().build()
     }
 
-    private fun buildPdfFileResponse(
+    private fun buildFileResponse(
         fileDownload: DocumentFileDownload,
         dispositionType: String,
         rangeHeader: String?
@@ -250,7 +250,7 @@ class DocumentController(
 
         val commonHeaders = HttpHeaders().apply {
             contentType = runCatching { MediaType.parseMediaType(fileDownload.contentType) }
-                .getOrDefault(MediaType.APPLICATION_PDF)
+                .getOrDefault(MediaType.APPLICATION_OCTET_STREAM)
             setContentDisposition(contentDisposition)
             set("X-Content-Type-Options", "nosniff")
             cacheControl = CacheControl.noStore().cachePrivate().headerValue

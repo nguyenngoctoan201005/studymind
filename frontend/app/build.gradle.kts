@@ -62,6 +62,10 @@ android {
         release {
             buildConfigField("String", "API_BASE_URL", releaseBaseUrl)
             buildConfigField("boolean", "ENABLE_NETWORK_LOGGING", "false")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "src/main/keepRules/rules.keep"
+            )
             optimization {
                 enable = false
             }

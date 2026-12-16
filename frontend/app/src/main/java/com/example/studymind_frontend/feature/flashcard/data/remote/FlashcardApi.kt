@@ -24,6 +24,12 @@ interface FlashcardApi {
         @Body request: CreateFlashcardDeckRequestDto
     ): Response<ApiResponseDto<FlashcardDeckDetailResponseDto>>
 
+    @PATCH("flashcards/decks/{deckId}")
+    suspend fun updateDeck(
+        @Path("deckId") deckId: String,
+        @Body request: UpdateFlashcardDeckRequestDto
+    ): Response<ApiResponseDto<FlashcardDeckDetailResponseDto>>
+
     @DELETE("flashcards/decks/{deckId}")
     suspend fun deleteDeck(
         @Path("deckId") deckId: String

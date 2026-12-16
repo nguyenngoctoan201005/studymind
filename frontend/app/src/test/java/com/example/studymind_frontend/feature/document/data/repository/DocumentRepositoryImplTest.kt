@@ -39,6 +39,8 @@ class DocumentRepositoryImplTest {
     private lateinit var tempDir: File
     private lateinit var pdfCache: DefaultPdfCacheManager
     private lateinit var repository: DocumentRepositoryImpl
+    private var lastSavedFileName: String? = null
+    private var lastSavedMimeType: String? = null
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -72,7 +74,13 @@ class DocumentRepositoryImplTest {
                 override suspend fun clear() {}
             },
             pdfDeviceSaver = object : PdfDeviceSaver {
-                override fun savePdfStream(fileName: String, inputStream: java.io.InputStream): DownloadedPdfResult {
+                override fun savePdfStream(
+                    fileName: String,
+                    inputStream: java.io.InputStream,
+                    mimeType: String
+                ): DownloadedPdfResult {
+                    lastSavedFileName = fileName
+                    lastSavedMimeType = mimeType
                     val bytes = inputStream.readBytes()
                     return DownloadedPdfResult(fileName, "test/$fileName", bytes.size.toLong())
                 }
@@ -140,6 +148,57 @@ class DocumentRepositoryImplTest {
 
         assertTrue(result is AppResult.Success)
         assertFalse(cachedFile.exists())
+    }
+
+    @Test
+    fun `downloadPdfToDevice preserves PPTX filename and MIME type from response headers`() = runBlocking {
+        val pptxMime = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", pptxMime)
+                .addHeader(
+                    "Content-Disposition",
+                    """attachment; filename="fallback.pptx"; filename*=UTF-8''B%C3%A0i%20gi%E1%BA%A3ng%201.pptx"""
+                )
+                .setBody("PK\u0003\u0004dummy-pptx")
+        )
+
+        val result = repository.downloadPdfToDevice("doc-pptx", "fallback.pptx")
+
+        assertTrue(result is AppResult.Success)
+        assertEquals("Bài giảng 1.pptx", lastSavedFileName)
+        assertEquals(pptxMime, lastSavedMimeType)
+    }
+
+    @Test
+    fun `uploadPdf normalizes octet-stream MIME to application pdf for pdf files`() = runBlocking {
+        var capturedMultipart = ""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                capturedMultipart = request.body.readUtf8()
+                return MockResponse().setResponseCode(201).setBody(SAMPLE_UPLOADED_DOC_JSON)
+            }
+        }
+
+        val bytes = "%PDF-1.4 sample content".toByteArray()
+        val result = repository.uploadPdf(
+            payload = PdfUploadPayload(
+                fileName = "lecture.pdf",
+                mimeType = "application/octet-stream",
+                sizeBytes = bytes.size.toLong(),
+                title = "Bài giảng 1",
+                subjectId = null,
+                openStream = { ByteArrayInputStream(bytes) }
+            ),
+            onProgress = {}
+        )
+
+        assertTrue(result is AppResult.Success)
+        assertTrue(
+            "Expected Content-Type: application/pdf in multipart body, got: $capturedMultipart",
+            capturedMultipart.contains("Content-Type: application/pdf", ignoreCase = true)
+        )
     }
 
     companion object {

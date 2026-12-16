@@ -1,6 +1,6 @@
 # StudyMind Backend – Document Processing & Embedding API Documentation
 
-Tài liệu đặc tả **Document Processing & Embedding Pipeline** của StudyMind Backend (Kotlin, JDK 21, Spring Boot 4.2.0, Apache PDFBox 3.0.8, Spring AI 2.1.0, Ollama `bge-m3`, Qdrant 1.18.3, PostgreSQL 17.12).
+Tài liệu đặc tả **Document Processing & Embedding Pipeline** của StudyMind Backend — hỗ trợ đa định dạng **PDF, PPTX, DOCX** (Kotlin, JDK 21, Spring Boot 4.2.0, Apache PDFBox 3.0.8, Apache POI 5.4.1, Spring AI 2.1.0, Ollama `bge-m3`, Qdrant 1.18.3, PostgreSQL 17.12).
 
 ---
 
@@ -28,7 +28,7 @@ Tất cả endpoint đều yêu cầu **Bearer JWT Access Token** (`Authorizatio
 ## 2. Chi tiết Endpoint mới
 
 ### 2.1. `POST /api/v1/documents/{id}/process`
-- **Điều kiện:** Tài liệu thuộc người dùng hiện tại, ở trạng thái `UPLOADED`, file PDF còn tồn tại trên ổ đĩa.
+- **Điều kiện:** Tài liệu thuộc người dùng hiện tại, ở trạng thái `UPLOADED`, file vật lý (PDF/PPTX/DOCX) còn tồn tại trên ổ đĩa.
 - **Cơ chế nguyên tử:** Thực hiện `UPDATE documents SET status = 'PROCESSING' ... WHERE id = :id AND user_id = :userId AND status = 'UPLOADED'`. Hai request đồng thời chỉ có duy nhất 1 request nhận `202 Accepted`, request còn lại nhận `409 Conflict` (`DOC_409_PROCESS`).
 - **Response (`202 Accepted`):**
   ```json
@@ -45,12 +45,12 @@ Tất cả endpoint đều yêu cầu **Bearer JWT Access Token** (`Authorizatio
   ```
 - **Mã lỗi:**
   - `401 AUTH_401`: Chưa xác thực.
-  - `404 DOC_404` / `STORAGE_404`: Không tìm thấy tài liệu thuộc sở hữu hoặc file PDF vật lý bị mất.
+  - `404 DOC_404` / `STORAGE_404`: Không tìm thấy tài liệu thuộc sở hữu hoặc file vật lý bị mất.
   - `409 DOC_409_PROCESS`: Tài liệu không ở trạng thái `UPLOADED` (đang `PROCESSING`, đã `READY`, hoặc `FAILED`).
   - `503 DOC_503_PROCESSING`: Hàng đợi worker đầy; trạng thái tự động hoàn tác về `UPLOADED`.
 
 ### 2.2. `POST /api/v1/documents/{id}/retry`
-- **Điều kiện:** Tài liệu thuộc người dùng hiện tại, ở trạng thái `FAILED`, file PDF còn tồn tại trên ổ đĩa.
+- **Điều kiện:** Tài liệu thuộc người dùng hiện tại, ở trạng thái `FAILED`, file vật lý (PDF/PPTX/DOCX) còn tồn tại trên ổ đĩa.
 - **Cơ chế nguyên tử:** Thực hiện `UPDATE documents SET status = 'PROCESSING', processing_version = processing_version + 1, error_message = NULL, total_chunks = 0, processed_at = NULL WHERE id = :id AND user_id = :userId AND status = 'FAILED'`.
 - **Dọn dẹp trước khi chạy lại:** Dưới quyền sở hữu của worker mới, xóa toàn bộ vector cũ thuộc `(document_id, user_id)` trong Qdrant trước khi tạo embedding và upsert phiên bản mới — đảm bảo **không trùng lặp vector**.
 - **Response (`202 Accepted`):**
@@ -77,9 +77,9 @@ flowchart TD
     A["POST /api/v1/documents (201 Created)"] -->|"AFTER_COMMIT Event"| B["Claim UPLOADED -> PROCESSING"]
     P["POST /{id}/process (202)"] --> B
     R["POST /{id}/retry (202)"] -->|"Claim FAILED -> PROCESSING (version + 1)"| C["Delete old Qdrant vectors (document_id + user_id)"]
-    B --> D["PDFBox Page-by-Page Extraction (1-based)"]
+    B --> D["PDFBox (PDF) / Apache POI (PPTX, DOCX) Page Extraction (1-based)"]
     C --> D
-    D --> E["Text Preprocessing (Unicode NFC, giữ dấu tiếng Việt)"]
+    D --> E["Text Preprocessing (Unicode NFC) & Save document_extracted_pages"]
     E --> F["Per-Page Chunking (500 est. tokens / 100 overlap)"]
     F --> G["Batch Embedding via Ollama bge-m3 (batch=16, 1024-dim)"]
     G --> H["Qdrant Upsert (wait=true, deterministic UUID pointId)"]
@@ -108,9 +108,12 @@ Worker cũ (`processingVersion` thấp hơn) bị chặn ở mọi bước xác 
 
 ---
 
-## 5. Chiến lược Trích xuất PDF, Tiền xử lý & Chunking
+## 5. Chiến lược Trích xuất (PDF / PPTX / DOCX), Tiền xử lý & Chunking
 
-- **PDF Extraction (`PdfExtractionService`):** Dùng Apache PDFBox `3.0.8` với `RandomAccessReadBufferedFile` (đọc stream tối ưu bộ nhớ, đóng handle trong `.use {}`), trích xuất theo từng trang bắt đầu từ trang `1`, bỏ qua trang trắng nhưng bảo toàn số trang gốc. Từ chối PDF mã hóa, vượt giới hạn trang (`500`), vượt giới hạn ký tự (`2,000,000`), hoặc PDF không có chữ (scan/ảnh → `DOC_422_EMPTY_CONTENT`).
+- **Document Extraction (`DocumentExtractionService`):**
+  - **PDF**: Apache PDFBox `3.0.8` với `RandomAccessReadBufferedFile`, trích xuất từng trang 1-based, từ chối file mã hóa hoặc chỉ gồm ảnh/scan (`DOC_422_EMPTY_CONTENT`).
+  - **PPTX / DOCX**: Apache POI `5.4.1` (`poi-ooxml`), trích xuất theo từng slide (PPTX) hoặc từng trang/mục (DOCX) kèm tiêu đề trang nếu có.
+  - Nội dung đã trích xuất được lưu vào bảng `document_extracted_pages` để phục vụ trình đọc có cấu trúc (`GET /api/v1/documents/{id}/pages`) và kiểm soát giới hạn trang (`500`) / ký tự (`2,000,000`).
 - **Text Preprocessing (`TextPreprocessingService`):** Chuẩn hóa Unicode NFC, loại bỏ ký tự điều khiển và khoảng trắng dư, giữ nguyên dấu tiếng Việt, chữ hoa/thường, dấu câu và ranh giới đoạn văn (`\n\n`).
 - **Chunking (`ChunkingService`):**
   - Chia **riêng theo từng trang** (không trộn văn bản giữa hai trang khác nhau để đảm bảo trích dẫn chính xác `page_number`).
@@ -184,6 +187,7 @@ Worker cũ (`processingVersion` thấp hơn) bị chặn ở mọi bước xác 
 | `embedding-expected-dimensions` | *(cố định)* | `1024` | Số chiều vector BGE-M3 |
 | `embedding-timeout` | `DOC_EMBEDDING_TIMEOUT` | `60s` | Timeout mỗi batch embedding |
 | `embedding-max-retries` | `DOC_EMBEDDING_MAX_RETRIES` | `2` | Số lần retry lỗi tạm thời |
+| `embedding-retry-delay-ms` | `DOC_EMBEDDING_RETRY_DELAY_MS` | `500` | Độ trễ (ms) trước khi retry batch embedding |
 | `qdrant-timeout` | `DOC_QDRANT_TIMEOUT` | `30s` | Timeout gRPC Qdrant |
 | `qdrant-upsert-batch-size` | `DOC_QDRANT_UPSERT_BATCH_SIZE` | `64` | Số point mỗi batch upsert Qdrant |
 

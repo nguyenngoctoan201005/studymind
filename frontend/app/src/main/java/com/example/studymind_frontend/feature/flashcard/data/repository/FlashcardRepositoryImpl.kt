@@ -55,6 +55,22 @@ class FlashcardRepositoryImpl @Inject constructor(
         }.map { it.toDomain() }
     }
 
+    override suspend fun updateDeck(
+        deckId: String,
+        title: String?,
+        description: String?
+    ): AppResult<FlashcardDeckDetail> = withContext(dispatchers.io) {
+        safeApiCall(json) {
+            flashcardApi.updateDeck(
+                deckId = deckId,
+                request = UpdateFlashcardDeckRequestDto(
+                    title = title?.trim(),
+                    description = description?.trim()
+                )
+            )
+        }.map { it.toDomain() }
+    }
+
     override suspend fun generateDeck(
         documentId: String?,
         subjectId: String?,

@@ -124,6 +124,11 @@ class ActiveLearningViewModelTest {
         advanceUntilIdle()
 
         assertEquals("Updated Front", fakeRepo.lastUpdatedFront)
+
+        vm.onUpdateDeck("Updated Deck", "Updated Description")
+        advanceUntilIdle()
+
+        assertEquals("Updated Deck", fakeRepo.lastUpdatedDeckTitle)
     }
 }
 
@@ -169,6 +174,7 @@ private class FakeQuizRepo : QuizRepository {
     override suspend fun startAttempt(quizId: String) = AppResult.Success(
         QuizAttemptSummary("att-1", quizId, "Test Quiz", 0.0, 2, 0, 0, "IN_PROGRESS", "", null)
     )
+    override suspend fun listQuizAttempts(quizId: String) = AppResult.Success(emptyList<QuizAttemptSummary>())
     override suspend fun submitAttempt(attemptId: String, answers: Map<String, Int?>, durationSeconds: Int): AppResult<QuizAttemptResult> {
         lastSubmittedAnswers = answers
         return AppResult.Success(
@@ -183,6 +189,7 @@ private class FakeQuizRepo : QuizRepository {
 private class FakeFlashcardRepo : FlashcardRepository {
     var lastRating: FlashcardReviewRating? = null
     var lastUpdatedFront: String? = null
+    var lastUpdatedDeckTitle: String? = null
     private val sampleCard = FlashcardItem(
         id = "c1",
         deckId = "d1",
@@ -228,6 +235,26 @@ private class FakeFlashcardRepo : FlashcardRepository {
         )
     )
     override suspend fun createDeck(title: String, description: String?, documentId: String?, subjectId: String?) = AppResult.Error(AppError.Unknown())
+    override suspend fun updateDeck(deckId: String, title: String?, description: String?): AppResult<FlashcardDeckDetail> {
+        lastUpdatedDeckTitle = title
+        return AppResult.Success(
+            FlashcardDeckDetail(
+                id = deckId,
+                title = title ?: "Deck 1",
+                description = description,
+                subjectId = null,
+                subjectName = null,
+                documentId = "doc-1",
+                documentTitle = "CSDL",
+                totalCards = 1,
+                dueCards = 1,
+                masteredCards = 0,
+                createdAt = "",
+                updatedAt = "",
+                cards = listOf(sampleCard)
+            )
+        )
+    }
     override suspend fun generateDeck(documentId: String?, subjectId: String?, title: String?, cardCount: Int, pageFrom: Int?, pageTo: Int?) = AppResult.Error(AppError.Unknown())
     override suspend fun createFromMessage(messageId: String, deckId: String?, maxCards: Int) = AppResult.Error(AppError.Unknown())
     override suspend fun deleteDeck(deckId: String) = AppResult.Success(Unit)

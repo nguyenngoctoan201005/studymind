@@ -5,35 +5,49 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import com.example.studymind_frontend.feature.document.domain.model.DocumentSourceFormat
 import com.example.studymind_frontend.feature.document.domain.model.DownloadedPdfResult
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 
 /**
- * Abstraction for persisting a streamed PDF download onto the user's device.
+ * Abstraction for persisting a streamed document download (PDF, PPTX, DOCX) onto the user's device.
  */
 interface PdfDeviceSaver {
-    fun savePdfStream(fileName: String, inputStream: InputStream): DownloadedPdfResult
+    fun savePdfStream(
+        fileName: String,
+        inputStream: InputStream,
+        mimeType: String = DocumentSourceFormat.PDF.mimeType
+    ): DownloadedPdfResult
 }
 
 class AndroidPdfDeviceSaver(
     private val context: Context
 ) : PdfDeviceSaver {
 
-    override fun savePdfStream(fileName: String, inputStream: InputStream): DownloadedPdfResult {
+    override fun savePdfStream(
+        fileName: String,
+        inputStream: InputStream,
+        mimeType: String
+    ): DownloadedPdfResult {
+        val resolvedMime = resolveMimeType(fileName, mimeType)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            saveViaMediaStore(fileName, inputStream)
+            saveViaMediaStore(fileName, inputStream, resolvedMime)
         } else {
             saveViaAppDownloadsDir(fileName, inputStream)
         }
     }
 
-    private fun saveViaMediaStore(fileName: String, inputStream: InputStream): DownloadedPdfResult {
+    private fun saveViaMediaStore(
+        fileName: String,
+        inputStream: InputStream,
+        mimeType: String
+    ): DownloadedPdfResult {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-            put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+            put(MediaStore.Downloads.MIME_TYPE, mimeType)
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/StudyMind")
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
@@ -88,13 +102,25 @@ class AndroidPdfDeviceSaver(
     private fun resolveUniqueFile(dir: File, fileName: String): File {
         var candidate = File(dir, fileName)
         if (!candidate.exists()) return candidate
-        val stem = fileName.removeSuffix(".pdf")
+        val dotIndex = fileName.lastIndexOf('.')
+        val (stem, ext) = if (dotIndex > 0 && dotIndex < fileName.lastIndex) {
+            fileName.substring(0, dotIndex) to fileName.substring(dotIndex)
+        } else {
+            fileName to ""
+        }
         var counter = 1
         while (candidate.exists()) {
-            candidate = File(dir, "${stem}_($counter).pdf")
+            candidate = File(dir, "${stem}_($counter)$ext")
             counter++
         }
         return candidate
+    }
+
+    private fun resolveMimeType(fileName: String, candidateMime: String?): String {
+        DocumentSourceFormat.fromMimeType(candidateMime)?.let { return it.mimeType }
+        DocumentSourceFormat.fromFileName(fileName)?.let { return it.mimeType }
+        val normalized = candidateMime?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+        return normalized.ifEmpty { DocumentSourceFormat.PDF.mimeType }
     }
 
     private fun copyStream(input: InputStream, output: java.io.OutputStream): Long {

@@ -37,7 +37,7 @@ Tất cả endpoint bắt buộc **Bearer JWT Access Token** (`Authorization: Be
 }
 ```
 
-- `summaryType`: một trong 3 giá trị `SummaryType` thực tế: `SHORT`, `DETAILED` *(mặc định)*, `KEY_POINTS`.
+- `summaryType`: một trong **5** giá trị `SummaryType`: `SHORT`, `DETAILED` *(mặc định)*, `KEY_POINTS`, `GLOSSARY`, `STUDY_GUIDE`.
 - `stale`: `true` nếu tài liệu đã được xử lý lại (`document.processingVersion != summary.processingVersion`).
 
 ---
@@ -46,7 +46,7 @@ Tất cả endpoint bắt buộc **Bearer JWT Access Token** (`Authorization: Be
 
 ### 3.1. `POST /api/v1/documents/{id}/summary`
 - **Tham số tùy chọn** (hỗ trợ cả query param lẫn JSON body):
-  - `summaryType`: `SHORT` | `DETAILED` *(mặc định)* | `KEY_POINTS`.
+  - `summaryType`: `SHORT` | `DETAILED` *(mặc định)* | `KEY_POINTS` | `GLOSSARY` | `STUDY_GUIDE`.
   - `regenerate`: `false` *(mặc định)* | `true`.
 - **Ví dụ Request Body (tùy chọn):**
   ```json
@@ -81,11 +81,11 @@ Tất cả endpoint bắt buộc **Bearer JWT Access Token** (`Authorization: Be
 
 - **Đọc đầy đủ tài liệu (không dùng topK similarity search):** Sử dụng Qdrant `scrollAsync` (`WithVectors = false`) lọc bắt buộc theo `user_id`, `document_id` và `processing_version`, sắp xếp xác định theo `(pageNumber ASC, chunkIndex ASC)`. Không trích xuất lại PDF và không tạo lại embedding.
 - **Single-pass vs Map-Reduce:**
-  - Nếu tổng nội dung `<= maxGroupCharacters` (`10,000` ký tự): tóm tắt trực tiếp trong **1 lần gọi LLM**.
-  - Nếu tài liệu dài vượt `maxGroupCharacters`: gom các chunk liên tiếp theo thứ tự trang vào tối đa `maxGroups` (`12`) nhóm (nếu tài liệu quá dài vượt `maxGroups`, lấy mẫu đều đầu–giữa–cuối để giữ trần chi phí), chạy pha **Map** tóm tắt từng nhóm rồi pha **Reduce** tổng hợp thành bản tóm tắt cuối cùng (có bước reduce trung gian nếu tổng tóm tắt nhóm vượt `maxReduceInputCharacters = 14,000`).
+  - Nếu tổng nội dung `<= maxGroupCharacters` (`20,000` ký tự): tóm tắt trực tiếp trong **1 lần gọi LLM**.
+  - Nếu tài liệu dài vượt `maxGroupCharacters`: gom các chunk liên tiếp theo thứ tự trang vào tối đa `maxGroups` (`16`) nhóm (nếu tài liệu quá dài vượt `maxGroups`, lấy mẫu đều đầu–giữa–cuối để giữ trần chi phí), chạy pha **Map** tóm tắt từng nhóm rồi pha **Reduce** tổng hợp thành bản tóm tắt cuối cùng (có bước reduce trung gian nếu tổng tóm tắt nhóm vượt `maxReduceInputCharacters = 28,000`).
 - **Kiểm soát chi phí & an toàn prompt:**
-  - Tái sử dụng `LlmService` (OpenRouter `maxTokens`, `temperature = 0.2`, `timeout = 60s`, `maxRetries = 2`).
-  - Trần tổng số lần gọi LLM mỗi yêu cầu: `maxLlmCalls = 15`.
+  - Tái sử dụng `LlmService` (OpenRouter `maxTokens` / `shortMaxTokens`, `temperature = 0.2`, `timeout = 90s`, `maxRetries = 2`).
+  - Trần tổng số lần gọi LLM mỗi yêu cầu: `maxLlmCalls = 20`.
   - Nội dung tài liệu đặt trong `<document_content>`, chỉ thị rõ coi là dữ liệu tham khảo (chống Prompt Injection) và không thêm kiến thức ngoài tài liệu.
 
 ---
@@ -94,8 +94,10 @@ Tất cả endpoint bắt buộc **Bearer JWT Access Token** (`Authorization: Be
 
 | Property | Biến môi trường | Mặc định | Mô tả |
 |---|---|---|---|
-| `max-group-characters` | `SUMMARY_MAX_GROUP_CHARS` | `10000` | Độ dài ký tự tối đa mỗi nhóm map |
-| `max-groups` | `SUMMARY_MAX_GROUPS` | `12` | Số nhóm map tối đa |
-| `max-chunks-to-summarize` | `SUMMARY_MAX_CHUNKS` | `400` | Số chunk tối đa scroll từ Qdrant |
-| `max-reduce-input-characters` | `SUMMARY_MAX_REDUCE_CHARS` | `14000` | Trần ký tự đầu vào cho pha reduce |
-| `max-llm-calls` | `SUMMARY_MAX_LLM_CALLS` | `15` | Trần tổng số lần gọi OpenRouter mỗi request |
+| `max-group-characters` | `SUMMARY_MAX_GROUP_CHARS` | `20000` | Độ dài ký tự tối đa mỗi nhóm map |
+| `max-groups` | `SUMMARY_MAX_GROUPS` | `16` | Số nhóm map tối đa |
+| `max-chunks-to-summarize` | `SUMMARY_MAX_CHUNKS` | `600` | Số chunk tối đa scroll từ Qdrant |
+| `max-reduce-input-characters` | `SUMMARY_MAX_REDUCE_CHARS` | `28000` | Trần ký tự đầu vào cho pha reduce |
+| `max-llm-calls` | `SUMMARY_MAX_LLM_CALLS` | `20` | Trần tổng số lần gọi OpenRouter mỗi request |
+| `max-tokens` | `SUMMARY_MAX_TOKENS` | `3072` | `max_tokens` cho các chế độ chi tiết (`DETAILED`, `KEY_POINTS`, `GLOSSARY`, `STUDY_GUIDE`) |
+| `short-max-tokens` | `SUMMARY_SHORT_MAX_TOKENS` | `1024` | `max_tokens` cho chế độ `SHORT` |

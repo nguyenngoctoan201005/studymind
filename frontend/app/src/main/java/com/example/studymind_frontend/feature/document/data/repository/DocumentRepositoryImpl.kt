@@ -96,14 +96,21 @@ class DocumentRepositoryImpl @Inject constructor(
         payload: PdfUploadPayload,
         onProgress: (Float) -> Unit
     ): AppResult<DocumentUploadOutcome> = withContext(dispatchers.io) {
-        val safeFileName = payload.fileName
+        val rawFileName = payload.fileName
             .substringAfterLast('/')
             .substringAfterLast('\\')
-            .ifBlank { "document.pdf" }
+            .trim()
+        val detectedFormat = DocumentSourceFormat.fromFileName(rawFileName)
+            ?: DocumentSourceFormat.fromMimeType(payload.mimeType)
+        val safeFileName = when {
+            rawFileName.isBlank() -> "document${(detectedFormat ?: DocumentSourceFormat.PDF).extension}"
+            DocumentSourceFormat.fromFileName(rawFileName) != null -> rawFileName
+            detectedFormat != null -> "$rawFileName${detectedFormat.extension}"
+            else -> rawFileName
+        }
 
         val resolvedMime = when {
-            safeFileName.lowercase().endsWith(".pptx") -> DocumentSourceFormat.PPTX.mimeType
-            safeFileName.lowercase().endsWith(".docx") -> DocumentSourceFormat.DOCX.mimeType
+            detectedFormat != null -> detectedFormat.mimeType
             !payload.mimeType.isNullOrBlank() -> payload.mimeType
             else -> DocumentSourceFormat.PDF.mimeType
         }
@@ -388,14 +395,26 @@ class DocumentRepositoryImpl @Inject constructor(
                     )
                 )
 
+            val responseContentType = response.headers()["Content-Type"]
+                ?.substringBefore(';')
+                ?.trim()
             val resolvedFileName = ContentDispositionParser.extractFileName(
                 contentDisposition = response.headers()["Content-Disposition"],
-                fallback = fallbackFileName
+                fallback = fallbackFileName,
+                contentType = responseContentType
             )
+            val resolvedMimeType = DocumentSourceFormat.fromMimeType(responseContentType)?.mimeType
+                ?: DocumentSourceFormat.fromFileName(resolvedFileName)?.mimeType
+                ?: responseContentType?.takeIf { it.isNotBlank() }
+                ?: DocumentSourceFormat.PDF.mimeType
 
             val savedResult = body.use { responseBody ->
                 responseBody.byteStream().use { stream ->
-                    pdfDeviceSaver.savePdfStream(fileName = resolvedFileName, inputStream = stream)
+                    pdfDeviceSaver.savePdfStream(
+                        fileName = resolvedFileName,
+                        inputStream = stream,
+                        mimeType = resolvedMimeType
+                    )
                 }
             }
             AppResult.Success(savedResult)

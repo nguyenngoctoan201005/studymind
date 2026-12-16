@@ -306,11 +306,12 @@ class DocumentService(
             throw BusinessException(ErrorCode.STORAGE_ERROR, "Failed to determine file size", cause = ex)
         }
 
+        val sourceFormat = document.sourceFormat
         return DocumentFileDownload(
             resource = resource,
-            fileName = sanitizeOriginalFileName(document.fileName),
+            fileName = sanitizeOriginalFileName(document.fileName, sourceFormat),
             contentLength = contentLength,
-            contentType = StoredFile.PDF_CONTENT_TYPE
+            contentType = resolveDownloadContentType(document.contentType, sourceFormat)
         )
     }
 
@@ -559,6 +560,18 @@ class DocumentService(
             val truncatedStem = stemWithoutExt.take(MAX_FILE_NAME_LENGTH - ext.length).trimEnd()
             if (truncatedStem.isEmpty()) defaultName else "$truncatedStem$ext"
         }
+    }
+
+    /**
+     * Returns the stored MIME type when it is consistent with the document's source format,
+     * otherwise falls back to the canonical MIME type of that format (never forces PDF for Office files).
+     */
+    private fun resolveDownloadContentType(
+        storedContentType: String?,
+        sourceFormat: DocumentSourceFormat
+    ): String {
+        val normalized = storedContentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+        return if (normalized == sourceFormat.mimeType) normalized else sourceFormat.mimeType
     }
 
     private fun sanitizeText(raw: String): String =

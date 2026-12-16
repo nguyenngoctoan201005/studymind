@@ -33,7 +33,7 @@ sealed interface StudyMindRoute {
     @Serializable
     data object Register : StudyMindRoute
 
-    // Main Shell Graph (Bottom Navigation 3 Tabs)
+    // Main Shell Graph (Bottom Navigation 4 Tabs)
     @Serializable
     data object MainGraph : StudyMindRoute
 
@@ -71,7 +71,7 @@ sealed interface StudyMindRoute {
     @Serializable
     data object Notes : StudyMindRoute
 
-    // S06: Document Detail (PDF / Summary / Related Chats)
+    // S06: Document Detail (PDF/Structured Reader / Summary / Notes / Related Chats)
     @Serializable
     data class DocumentDetail(
         val documentId: String,
@@ -79,7 +79,7 @@ sealed interface StudyMindRoute {
         val initialPage: Int? = null
     ) : StudyMindRoute
 
-    // S07: Conversations (Tab 2)
+    // S07: Conversations (Tab 3)
     @Serializable
     data object Conversations : StudyMindRoute
 
@@ -87,7 +87,7 @@ sealed interface StudyMindRoute {
     @Serializable
     data class ChatRoom(val conversationId: String) : StudyMindRoute
 
-    // S09: Account (Tab 3)
+    // S09: Account (Tab 4)
     @Serializable
     data object Account : StudyMindRoute
 

@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.ConstraintViolationException
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.security.access.AccessDeniedException
@@ -186,5 +187,9 @@ class GlobalExceptionHandler {
         fieldErrors: Map<String, String>? = null
     ): ResponseEntity<ErrorResponse> = ResponseEntity
         .status(errorCode.httpStatus)
+        // Preset the JSON content type so Spring skips Accept-based negotiation. Without this, requests that
+        // only accept text/event-stream (SSE) or application/pdf (preview/download) end up as HTTP 406
+        // instead of receiving the structured ErrorResponse.
+        .contentType(MediaType.APPLICATION_JSON)
         .body(ErrorResponse.of(errorCode, request.requestURI, message, fieldErrors))
 }

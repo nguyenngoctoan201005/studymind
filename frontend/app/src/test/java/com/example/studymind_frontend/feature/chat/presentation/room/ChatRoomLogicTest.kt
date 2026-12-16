@@ -294,6 +294,7 @@ private class NoOpFlashcardRepository : FlashcardRepository {
     override suspend fun listDecks(documentId: String?, subjectId: String?, page: Int, size: Int): AppResult<List<FlashcardDeckSummary>> = AppResult.Success(emptyList())
     override suspend fun getDeckDetail(deckId: String): AppResult<FlashcardDeckDetail> = AppResult.Error(AppError.Unknown())
     override suspend fun createDeck(title: String, description: String?, documentId: String?, subjectId: String?): AppResult<FlashcardDeckDetail> = AppResult.Error(AppError.Unknown())
+    override suspend fun updateDeck(deckId: String, title: String?, description: String?): AppResult<FlashcardDeckDetail> = AppResult.Error(AppError.Unknown())
     override suspend fun generateDeck(documentId: String?, subjectId: String?, title: String?, cardCount: Int, pageFrom: Int?, pageTo: Int?): AppResult<FlashcardDeckDetail> = AppResult.Error(AppError.Unknown())
     override suspend fun createFromMessage(messageId: String, deckId: String?, maxCards: Int): AppResult<CreatedMessageFlashcards> = AppResult.Error(AppError.Unknown())
     override suspend fun deleteDeck(deckId: String): AppResult<Unit> = AppResult.Success(Unit)

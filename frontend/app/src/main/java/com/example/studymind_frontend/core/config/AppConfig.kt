@@ -14,7 +14,7 @@ object AppConfig {
     const val DEFAULT_READ_TIMEOUT_SECONDS = 30L
     const val DEFAULT_WRITE_TIMEOUT_SECONDS = 30L
 
-    // AI endpoints (RAG messages, regenerate, Map-Reduce summary up to 15 LLM calls)
+    // AI endpoints (RAG messages, SSE streaming, regenerate, Map-Reduce summary up to 20 LLM calls)
     const val AI_READ_TIMEOUT_SECONDS = 240L
     const val AI_WRITE_TIMEOUT_SECONDS = 30L
     const val AI_CALL_TIMEOUT_SECONDS = 300L

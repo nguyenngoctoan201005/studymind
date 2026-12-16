@@ -84,6 +84,11 @@ class QuizRepositoryImpl @Inject constructor(
             safeApiCall(json) { quizApi.startAttempt(quizId) }.map { it.toDomain() }
         }
 
+    override suspend fun listQuizAttempts(quizId: String): AppResult<List<QuizAttemptSummary>> =
+        withContext(dispatchers.io) {
+            safeApiCall(json) { quizApi.listQuizAttempts(quizId) }.map { list -> list.map { it.toDomain() } }
+        }
+
     override suspend fun submitAttempt(
         attemptId: String,
         answers: Map<String, Int?>,

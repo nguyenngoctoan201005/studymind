@@ -256,7 +256,11 @@ class LiveBackendStage5IntegrationTest {
         val pdfCache = DefaultPdfCacheManager(requireNotNull(tempDir))
         val sessionManager = SessionManager(tokenStorage, pdfCache)
         val deviceSaver = object : PdfDeviceSaver {
-            override fun savePdfStream(fileName: String, inputStream: InputStream): DownloadedPdfResult {
+            override fun savePdfStream(
+                fileName: String,
+                inputStream: InputStream,
+                mimeType: String
+            ): DownloadedPdfResult {
                 val bytes = inputStream.readBytes()
                 return DownloadedPdfResult(fileName, fileName, bytes.size.toLong())
             }

@@ -202,7 +202,8 @@ class ChatMessageService(
                                 .data(
                                     mapOf(
                                         "code" to ex.errorCode.code,
-                                        "message" to ex.message
+                                        "message" to ex.message,
+                                        "status" to ex.errorCode.httpStatus.value()
                                     ),
                                     MediaType.APPLICATION_JSON
                                 )
@@ -220,7 +221,8 @@ class ChatMessageService(
                                 .data(
                                     mapOf(
                                         "code" to ErrorCode.LLM_SERVICE_ERROR.code,
-                                        "message" to "Không thể tạo phản hồi AI lúc này. Vui lòng thử lại."
+                                        "message" to "Không thể tạo phản hồi AI lúc này. Vui lòng thử lại.",
+                                        "status" to ErrorCode.LLM_SERVICE_ERROR.httpStatus.value()
                                     ),
                                     MediaType.APPLICATION_JSON
                                 )

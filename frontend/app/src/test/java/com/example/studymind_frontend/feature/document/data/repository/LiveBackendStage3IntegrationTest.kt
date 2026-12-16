@@ -121,7 +121,11 @@ class LiveBackendStage3IntegrationTest {
             pdfCacheManager = pdfCache,
             tokenStorage = tokenStorage,
             pdfDeviceSaver = object : PdfDeviceSaver {
-                override fun savePdfStream(fileName: String, inputStream: java.io.InputStream): DownloadedPdfResult {
+                override fun savePdfStream(
+                    fileName: String,
+                    inputStream: java.io.InputStream,
+                    mimeType: String
+                ): DownloadedPdfResult {
                     val bytes = inputStream.readBytes()
                     return DownloadedPdfResult(fileName, "test/$fileName", bytes.size.toLong())
                 }

@@ -1,13 +1,13 @@
 # StudyMind Backend – Document Management API Documentation
 
-Tài liệu đặc tả 8 REST API thuộc nhóm **Document Management** (`/api/v1/documents`) của StudyMind Backend (Spring Boot 4.2.0, Kotlin, Spring Security 7.2.0 OAuth2 Resource Server + HS256 JWT, PostgreSQL 17.12, Local File Storage).
+Tài liệu đặc tả **10 REST API** thuộc nhóm **Document Management & Reader** (`/api/v1/documents`, cùng 3 API mở rộng `/subject`, `/process`, `/retry` thuộc nhóm Subject & Processing) của StudyMind Backend — hỗ trợ đa định dạng **PDF, PPTX, DOCX** (Spring Boot 4.2.0, Kotlin, Spring Security 7.2.0 OAuth2 Resource Server + HS256 JWT, PostgreSQL 17.12, Apache PDFBox 3.0.8, Apache POI 5.4.1, Local File Storage).
 
 ---
 
 ## 1. Xác thực, Phân quyền & Quy ước chung
 
 ### 1.1. Xác thực (Authentication)
-Tất cả 8 endpoint dưới `/api/v1/documents/**` đều yêu cầu **Bearer Access Token** hợp lệ:
+Tất cả endpoint dưới `/api/v1/documents/**` đều yêu cầu **Bearer Access Token** hợp lệ:
 
 ```http
 Authorization: Bearer <accessToken>
@@ -22,7 +22,7 @@ Authorization: Bearer <accessToken>
 
 ### 1.3. Bảo mật đường dẫn & Metadata
 - Đường dẫn lưu trữ nội bộ (`filePath`) **không bao giờ** xuất hiện trong response JSON hay thông báo lỗi.
-- Tên file vật lý trên ổ đĩa được sinh bằng UUID v4 dưới thư mục `<upload-dir>/<userId>/<uuid>.pdf`.
+- Tên file vật lý trên ổ đĩa được sinh bằng UUID v4 dưới thư mục `<upload-dir>/<userId>/<uuid>.<ext>` (`.pdf`, `.pptx`, hoặc `.docx`).
 - Mọi đường dẫn được kiểm tra chống Path Traversal và Symlink Escape bằng `toRealPath()`.
 
 ### 1.4. Định dạng phản hồi chuẩn
@@ -83,12 +83,17 @@ Authorization: Bearer <accessToken>
   "fileName": "giao-trinh-giai-tich-1.pdf",
   "fileSize": 1048576,
   "contentType": "application/pdf",
+  "sourceFormat": "PDF",
   "totalPages": 120,
   "totalChunks": 0,
   "processingVersion": 1,
   "status": "UPLOADED",
   "subjectId": null,
   "processedAt": null,
+  "lastReadPage": null,
+  "maxReadPage": 0,
+  "readingProgressPercent": 0,
+  "lastOpenedAt": null,
   "createdAt": "2026-12-01T04:00:00Z",
   "updatedAt": "2026-12-01T04:00:00Z"
 }
@@ -112,17 +117,17 @@ Authorization: Bearer <accessToken>
 
 ## 3. Chi tiết các Endpoint
 
-### 3.1. Upload PDF Document
+### 3.1. Upload Document (PDF / PPTX / DOCX)
 - **Endpoint:** `POST /api/v1/documents`
 - **Content-Type:** `multipart/form-data`
 - **Form fields:**
-  - `file` *(bắt buộc)*: Tệp PDF duy nhất.
-  - `title` *(tùy chọn, tối đa 255 ký tự)*: Tiêu đề tài liệu. Nếu bỏ trống hoặc chỉ gồm khoảng trắng, hệ thống tự tạo từ `fileName` đã chuẩn hóa và loại bỏ đuôi `.pdf`.
+  - `file` *(bắt buộc)*: Tệp **PDF (`.pdf`), PowerPoint (`.pptx`), hoặc Word (`.docx`)** duy nhất.
+  - `title` *(tùy chọn, tối đa 255 ký tự)*: Tiêu đề tài liệu. Nếu bỏ trống hoặc chỉ gồm khoảng trắng, hệ thống tự tạo từ `fileName` đã chuẩn hóa và loại bỏ đuôi file.
 - **Giới hạn & kiểm tra an toàn (từ `application.yml`):**
   - Dung lượng file tối đa: `20 MB` (`app.storage.max-file-size-bytes: 20971520`, `spring.servlet.multipart.max-file-size: 20MB`, `max-request-size: 25MB`).
   - Kiểm tra rỗng (`400 STORAGE_400_EMPTY_FILE`), vượt dung lượng (`413 STORAGE_413_FILE_TOO_LARGE`).
-  - Kiểm tra đuôi `.pdf`, MIME `application/pdf` và magic bytes `%PDF-` (`415 STORAGE_415_FILE_TYPE`).
-  - Kiểm tra cấu trúc PDF thực tế và đếm số trang bằng Apache PDFBox (`400 STORAGE_400_INVALID_PDF` nếu file hỏng hoặc giả mạo header `%PDF-`).
+  - Kiểm tra đuôi file (`.pdf`, `.pptx`, `.docx`), MIME type và chữ ký thực tế (`%PDF-` cho PDF; ZIP/OOXML structure cho PPTX/DOCX) (`415 STORAGE_415_FILE_TYPE`).
+  - Kiểm tra cấu trúc tệp thực tế bằng Apache PDFBox (PDF) hoặc Apache POI (PPTX/DOCX) (`400 STORAGE_400_INVALID_PDF` nếu file hỏng hoặc giả mạo header).
   - Tự động dọn file vật lý nếu transaction PostgreSQL rollback (`TransactionSynchronization.afterCompletion`).
   - **Tự động kích hoạt xử lý bất đồng bộ (Giai đoạn 4):** Sau khi transaction upload **commit thành công** (`@TransactionalEventListener(AFTER_COMMIT)`), hệ thống tự động đưa tài liệu vào pipeline trích xuất & embedding mà không làm request HTTP `201` phải chờ Ollama/Qdrant. Nếu hàng đợi tạm đầy, tài liệu vẫn giữ an toàn ở `UPLOADED` để gọi `POST /api/v1/documents/{id}/process`.
 - **Response:** `201 Created` + header `Location: /api/v1/documents/{id}` + `ApiResponse<DocumentResponse>`.
@@ -172,11 +177,11 @@ Authorization: Bearer <accessToken>
 
 ---
 
-### 3.5. Xem trước tài liệu PDF (Preview)
+### 3.5. Xem trước tài liệu (Preview)
 - **Endpoint:** `GET /api/v1/documents/{id}/preview`
-- **Headers tùy chọn:** `Range: bytes=<start>-<end>` (hỗ trợ stream từng phần cho trình xem PDF).
+- **Headers tùy chọn:** `Range: bytes=<start>-<end>` (hỗ trợ stream từng phần).
 - **Response Headers:**
-  - `Content-Type: application/pdf`
+  - `Content-Type`: đúng MIME gốc theo `sourceFormat` (`application/pdf`, `application/vnd.openxmlformats-officedocument.presentationml.presentation`, hoặc `application/vnd.openxmlformats-officedocument.wordprocessingml.document`)
   - `Content-Disposition: inline; filename="..."; filename*=UTF-8''...`
   - `Content-Length: <bytes>` (với `200 OK`) hoặc `Content-Range` (với `206 Partial Content`)
   - `Accept-Ranges: bytes`
@@ -186,11 +191,11 @@ Authorization: Bearer <accessToken>
 
 ---
 
-### 3.6. Tải xuống tài liệu PDF (Download)
+### 3.6. Tải xuống tài liệu (Download)
 - **Endpoint:** `GET /api/v1/documents/{id}/download`
 - **Response Headers:**
-  - `Content-Type: application/pdf`
-  - `Content-Disposition: attachment; filename="..."; filename*=UTF-8''...` (an toàn với tên file tiếng Việt / Unicode theo RFC 5987)
+  - `Content-Type`: đúng MIME gốc theo `sourceFormat` (`.pdf`, `.pptx`, `.docx`)
+  - `Content-Disposition: attachment; filename="..."; filename*=UTF-8''...` (an toàn với tên file tiếng Việt / Unicode theo RFC 5987, giữ đúng đuôi gốc)
   - `Content-Length: <bytes>`
   - `X-Content-Type-Options: nosniff`
   - `Cache-Control: no-store, private`
@@ -198,7 +203,21 @@ Authorization: Bearer <accessToken>
 
 ---
 
-### 3.7. Kiểm tra trạng thái xử lý tài liệu
+### 3.7. Lấy nội dung trang đã trích xuất (Structured Reader cho PPTX / DOCX / PDF)
+- **Endpoint:** `GET /api/v1/documents/{id}/pages`
+- **Response (`200 OK`):** `ApiResponse<DocumentPagesResponse>` gồm `documentId`, `title`, `sourceFormat`, `totalPages`, và danh sách `pages` (`pageNumber`, `pageTitle`, `content`) đọc từ `document_extracted_pages` (hỗ trợ hiển thị có cấu trúc trên Android cho PPTX/DOCX).
+
+---
+
+### 3.8. Cập nhật tiến độ đọc (Reading Progress)
+- **Endpoint:** `PATCH /api/v1/documents/{id}/reading-progress`
+- **Request Body (`UpdateReadingProgressRequest`):** `{ "pageNumber": 5, "readingSecondsDelta": 45 }`
+- **Hành vi:** Cập nhật `lastReadPage`, `maxReadPage`, `lastOpenedAt` trên `documents` và cộng dồn thống kê học tập vào `daily_study_stats`.
+- **Response:** `200 OK` + `ApiResponse<DocumentResponse>`.
+
+---
+
+### 3.9. Kiểm tra trạng thái xử lý tài liệu
 - **Endpoint:** `GET /api/v1/documents/{id}/status`
 - **Hành vi:** Chỉ đọc (`@Transactional(readOnly = true)`) từ PostgreSQL, không thay đổi trạng thái và không gọi AI/Qdrant.
 - **Response:** `200 OK` + `ApiResponse<DocumentStatusResponse>`.
@@ -206,7 +225,7 @@ Authorization: Bearer <accessToken>
 
 ---
 
-### 3.8. Xóa tài liệu
+### 3.10. Xóa tài liệu
 - **Endpoint:** `DELETE /api/v1/documents/{id}`
 - **Quy tắc an toàn & đồng bộ PostgreSQL – Qdrant – Filesystem:**
   1. Kiểm tra quyền sở hữu kèm khóa dòng ghi (`SELECT ... FOR UPDATE`) để đồng bộ với `/process` và `/retry` (`404 DOC_404`).
@@ -234,29 +253,29 @@ Authorization: Bearer <accessToken>
 | `400` | `COMMON_400_SORT` | Trường sắp xếp ngoài whitelist hoặc chiều không hợp lệ |
 | `400` | `DOC_400_STATUS` | Giá trị `status` không thuộc `DocumentStatus` |
 | `400` | `STORAGE_400_EMPTY_FILE` | File tải lên có kích thước 0 byte |
-| `400` | `STORAGE_400_INVALID_PDF` | File có phần mở rộng `.pdf` nhưng cấu trúc PDF bị hỏng/không hợp lệ |
+| `400` | `STORAGE_400_INVALID_PDF` | File có cấu trúc PDF/PPTX/DOCX bị hỏng hoặc không hợp lệ |
 | `401` | `AUTH_401` | Chưa xác thực hoặc JWT không hợp lệ |
 | `404` | `DOC_404` | Tài liệu không tồn tại hoặc không thuộc người dùng hiện tại |
-| `404` | `STORAGE_404` | Không tìm thấy file PDF vật lý trên ổ đĩa |
+| `404` | `STORAGE_404` | Không tìm thấy file vật lý trên ổ đĩa |
 | `409` | `DOC_409_PROCESSING` | Không thể xóa tài liệu đang ở trạng thái `PROCESSING` |
-| `409` | `DOC_409_DELETE` | Tài liệu đã có dữ liệu vector (`READY` / `totalChunks > 0`), chờ Giai đoạn 4 hỗ trợ xóa Qdrant |
+| `409` | `DOC_409_DELETE` | Xung đột trạng thái khi xóa dữ liệu chỉ mục của tài liệu |
 | `413` | `STORAGE_413_FILE_TOO_LARGE` | File vượt giới hạn `20 MB` |
-| `415` | `STORAGE_415_FILE_TYPE` | File không phải định dạng PDF hợp lệ |
-| `416` | `Range Not Satisfiable` | Header `Range` vượt ngoài kích thước file PDF |
+| `415` | `STORAGE_415_FILE_TYPE` | Chỉ hỗ trợ định dạng PDF, PPTX và DOCX |
+| `416` | `Range Not Satisfiable` | Header `Range` vượt ngoài kích thước file |
 | `500` | `STORAGE_500` | Lỗi I/O hệ thống lưu trữ |
 
 ---
 
 ## 5. Hướng dẫn tích hợp Android Frontend (Kotlin / Retrofit / Jetpack Compose)
 
-1. **Upload PDF (`@Multipart`):**
-   - Dùng `RequestBody` streaming từ `ContentResolver.openInputStream(uri)` với MIME `application/pdf` để tránh đọc cả file 20MB vào RAM.
+1. **Upload tài liệu (`@Multipart`):**
+   - Dùng `RequestBody` streaming từ `ContentResolver.openInputStream(uri)` với đúng MIME (`application/pdf`, `...presentationml.presentation`, `...wordprocessingml.document`) để tránh đọc cả file 20MB vào RAM.
    - Đính kèm part `file` và tùy chọn `title` (`MultipartBody.Part` / `@Part("title")`).
-   - Đọc mã `413` để nhắc người dùng giới hạn `20 MB`, `415`/`400` khi file PDF hỏng hoặc sai định dạng.
-2. **Xem trước & Tải xuống:**
+   - Đọc mã `413` để nhắc người dùng giới hạn `20 MB`, `415`/`400` khi tệp hỏng hoặc sai định dạng.
+2. **Xem trước, Đọc có cấu trúc & Tải xuống:**
    - Gửi kèm header `Authorization: Bearer <accessToken>` bằng OkHttp `Authenticator`/`Interceptor`.
-   - Với `GET /api/v1/documents/{id}/preview`, có thể tận dụng header `Range: bytes=...` hoặc tải về cache nội bộ (`context.cacheDir`) rồi hiển thị bằng Android `PdfRenderer`.
-   - Với `GET /api/v1/documents/{id}/download`, ưu tiên phân tích `filename*=UTF-8''...` trong `Content-Disposition` để giữ đúng tên file tiếng Việt.
+   - Với PDF, dùng `GET /api/v1/documents/{id}/preview` (hỗ trợ `Range: bytes=...`) tải về cache nội bộ rồi hiển thị bằng `PdfRenderer`; với PPTX/DOCX, dùng `GET /api/v1/documents/{id}/pages` để hiển thị trình đọc có cấu trúc.
+   - Với `GET /api/v1/documents/{id}/download`, phân tích `filename*=UTF-8''...` trong `Content-Disposition` và giữ nguyên đuôi gốc + `Content-Type` thực tế khi lưu vào `MediaStore`.
 3. **Phân trang & tìm kiếm:**
    - Sử dụng `PagingSource` với `page` (0-based), `size = 20`, debounce ô tìm kiếm `keyword`, và xử lý `last == true` để dừng tải trang tiếp theo.
 

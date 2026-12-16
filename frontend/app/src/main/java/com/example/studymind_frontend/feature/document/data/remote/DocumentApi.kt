@@ -93,7 +93,7 @@ interface DocumentApi {
     @GET("documents/{id}/preview")
     suspend fun previewDocument(
         @Path("id") id: String,
-        @Header("Accept") accept: String = "application/pdf",
+        @Header("Accept") accept: String = "*/*",
         @Header("Range") range: String? = null
     ): Response<ResponseBody>
 

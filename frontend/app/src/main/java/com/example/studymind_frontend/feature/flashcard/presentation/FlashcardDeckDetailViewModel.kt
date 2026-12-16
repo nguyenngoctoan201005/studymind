@@ -60,6 +60,24 @@ class FlashcardDeckDetailViewModel @Inject constructor(
         }
     }
 
+    fun onUpdateDeck(title: String, description: String?) {
+        val trimmedTitle = title.trim()
+        if (trimmedTitle.isEmpty() || _uiState.value.isSubmittingCard) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingCard = true) }
+            when (val res = flashcardRepository.updateDeck(deckId, trimmedTitle, description?.trim() ?: "")) {
+                is AppResult.Success -> {
+                    _uiState.update { it.copy(isSubmittingCard = false, deck = res.data) }
+                    _events.send(FlashcardDeckDetailEvent.ShowMessage("Đã cập nhật bộ thẻ."))
+                }
+                is AppResult.Error -> {
+                    _uiState.update { it.copy(isSubmittingCard = false) }
+                    _events.send(FlashcardDeckDetailEvent.ShowMessage(UiErrorMapper.map(res.error).message))
+                }
+            }
+        }
+    }
+
     fun onAddCard(front: String, back: String, hint: String?) {
         if (front.isBlank() || back.isBlank() || _uiState.value.isSubmittingCard) return
         viewModelScope.launch {

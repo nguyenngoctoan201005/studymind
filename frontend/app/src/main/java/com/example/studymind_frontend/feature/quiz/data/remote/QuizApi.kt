@@ -36,6 +36,11 @@ interface QuizApi {
         @Path("id") quizId: String
     ): Response<ApiResponseDto<QuizAttemptSummaryResponseDto>>
 
+    @GET("quizzes/{id}/attempts")
+    suspend fun listQuizAttempts(
+        @Path("id") quizId: String
+    ): Response<ApiResponseDto<List<QuizAttemptSummaryResponseDto>>>
+
     @POST("quizzes/attempts/{attemptId}/submit")
     suspend fun submitAttempt(
         @Path("attemptId") attemptId: String,
